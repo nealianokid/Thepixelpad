@@ -105,7 +105,11 @@ type ReactNode,
 } from "react";
 import type WalletConnectProvider from "@walletconnect/ethereum-provider";
 import QRCode from "react-qr-code";
-const pixelpadProfile = "/pixelpad-profile.webp";
+// Logo served from Zora's CDN (same rocket as the PAD coin image) until
+// public/pixelpad-profile.webp can be uploaded to the repo (binary files
+// can't go through the snapshot push route).
+const pixelpadProfile =
+  "https://scontent-iad4-1.choicecdn.com/-/rs:fit:600:600/f:best/aHR0cHM6Ly9tYWdpYy5kZWNlbnRyYWxpemVkLWNvbnRlbnQuY29tL2lwZnMvYmFmeWJlaWFub3h0MjJiMmh1NGx1bWE3c25sYW1rdmpuc282ZWltZmtlamUyeHZ4ZzVlcG80MjdoZWk=";
 import { shortAddr } from "./ui";
 
 export const BASE_CHAIN_ID = 8453;
