@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuyPanel } from "./BuyPanel";
 import { GuideView, LaunchView } from "./LaunchGuide";
 import { Portfolio } from "./Portfolio";
+import { EarningsDashboard } from "./EarningsDashboard";
 import { WalletButton } from "./Wallet";
 
 // Logo served from Zora's CDN (same rocket as the PAD coin image) until
@@ -186,7 +187,7 @@ export function App() {
 
 function Shell() {
   const [tab, setTab] = useState<
-    "feed" | "portfolio" | "launch" | "archive" | "guide"
+    "feed" | "portfolio" | "earnings" | "launch" | "archive" | "guide"
   >("feed");
   const [list, setList] = useState<FeedList>("NEW");
   const [openCoin, setOpenCoin] = useState<string | null>(null);
@@ -234,6 +235,7 @@ function Shell() {
               [
                 { value: "feed", label: "Feed" },
                 { value: "portfolio", label: "Portfolio" },
+                { value: "earnings", label: "Earnings" },
                 { value: "launch", label: "Launch" },
                 { value: "archive", label: "Archive" },
                 { value: "guide", label: "Guide" },
@@ -266,6 +268,7 @@ function Shell() {
           <FeedView list={list} setList={setList} onOpen={setOpenCoin} />
         )}
         {tab === "portfolio" && <Portfolio />}
+        {tab === "earnings" && <EarningsDashboard />}
         {tab === "launch" && <LaunchView />}
         {tab === "archive" && <ArchiveView onOpen={setOpenCoin} />}
         {tab === "guide" && <GuideView />}
