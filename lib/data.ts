@@ -16,14 +16,21 @@
 //     referrer; ETH/USD from Coinbase spot (GeckoTerminal fallback).
 //
 // Where the hosted version keeps the cache in SQLite + blob storage,
-// the standalone keeps it in module memory: warm serverless instances
-// serve the cache, cold ones rebuild it. getFeed never blocks on a
-// refresh — it serves the cache with an honest as-of timestamp and a
-// `stale` flag, and the client refreshes in the background, exactly
-// like the hosted app. Coin art is served through /api/art (a
-// same-origin proxy over the coin's Zora preview image).
+// the standalone keeps a fast in-memory cache in front of a durable
+// Vercel Blob store (pixelpad-cache): every healthy refresh persists
+// the feed to feed-cache.json, and every launch mutation persists the
+// launches store (plus the name-lab pick) to launches.json, so cold
+// serverless instances load the last good cache from Blob instead of
+// serving an empty feed. Without BLOB_READ_WRITE_TOKEN (local dev)
+// every Blob call is a silent no-op and behavior is exactly the old
+// in-memory behavior. getFeed never blocks on a refresh — it serves
+// the cache with an honest as-of timestamp and a `stale` flag, and
+// the client refreshes in the background, exactly like the hosted
+// app. Coin art is served through /api/art (a same-origin proxy
+// over the coin's Zora preview image).
 
 import { CREATOR_SEED } from "./creators-data";
+import { list, put } from "@vercel/blob";
 
 const ZORA_API = "https://api-sdk.zora.engineering";
 const DEX_API = "https://api.dexscreener.com";
@@ -267,6 +274,100 @@ interface FeedCache {
 
 const cache: FeedCache = { coins: new Map(), refreshedAt: null, error: null };
 
+// ---------------------------------------------------------------------------
+// Durable cache: Vercel Blob (pixelpad-cache store), private blobs.
+// The in-memory cache above stays the fast path; Blob is the cold-start
+// fallback and the launch-record store. Without BLOB_READ_WRITE_TOKEN
+// (local dev) every Blob call is a silent no-op. Blob failures never
+// throw into a request — a failed persist just means the next cold
+// start rebuilds, and a failed load just means the refresh runs inline.
+// ---------------------------------------------------------------------------
+
+const FEED_BLOB = "feed-cache.json";
+const LAUNCHES_BLOB = "launches.json";
+// A refresh only counts as healthy — and only overwrites the durable
+// cache — when it fetched a real universe AND the NEW explore list
+// actually returned data. A crippled refresh keeps the last good
+// durable cache and records the error instead.
+const HEALTH_MIN_COINS = 150;
+
+const blobEnabled = (): boolean =>
+  typeof process.env.BLOB_READ_WRITE_TOKEN === "string" &&
+  process.env.BLOB_READ_WRITE_TOKEN.length > 0;
+
+async function readBlobJson(pathname: string): Promise<unknown | null> {
+  if (!blobEnabled()) return null;
+  try {
+    const { blobs } = await list({ prefix: pathname });
+    const blob = blobs.find((b) => b.pathname === pathname);
+    if (!blob) return null;
+    const res = await fetch(blob.downloadUrl, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function writeBlobJson(pathname: string, data: unknown): Promise<void> {
+  if (!blobEnabled()) return;
+  await put(pathname, JSON.stringify(data), {
+    access: "private",
+    addRandomSuffix: false,
+    contentType: "application/json",
+  });
+}
+
+interface FeedCacheBlob {
+  coins: CoinRow[];
+  refreshedAt: string | null;
+  error: string | null;
+}
+
+function isFeedCacheBlob(v: unknown): v is FeedCacheBlob {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    Array.isArray(o.coins) &&
+    (o.refreshedAt === null || typeof o.refreshedAt === "string") &&
+    (o.error === null || typeof o.error === "string")
+  );
+}
+
+let feedLoadPromise: Promise<boolean> | null = null;
+
+// Load the durable feed cache into memory once per instance. Returns
+// true when a non-empty cache was loaded. Concurrent cold-start
+// requests share the one load.
+function loadFeedCacheFromBlob(): Promise<boolean> {
+  if (!feedLoadPromise) {
+    feedLoadPromise = (async () => {
+      const raw = await readBlobJson(FEED_BLOB);
+      if (!isFeedCacheBlob(raw) || raw.coins.length === 0) return false;
+      cache.coins = new Map(raw.coins.map((row) => [row.address, row]));
+      cache.refreshedAt = raw.refreshedAt;
+      cache.error = raw.error;
+      return true;
+    })().catch(() => false);
+  }
+  return feedLoadPromise;
+}
+
+async function saveFeedCacheToBlob(): Promise<void> {
+  try {
+    await writeBlobJson(FEED_BLOB, {
+      coins: [...cache.coins.values()],
+      refreshedAt: cache.refreshedAt,
+      error: cache.error,
+    } satisfies FeedCacheBlob);
+  } catch {
+    // A failed persist never fails the refresh; the next cold start
+    // just rebuilds from the APIs.
+  }
+}
+
 function artProxyUrl(node: ZoraNode): string | null {
   const u =
     node.mediaContent?.previewImage?.medium ??
@@ -384,6 +485,9 @@ async function runRefresh(): Promise<RefreshResult> {
   const at = new Date();
   const deadline = Date.now() + 90_000;
   try {
+    // Cold instances need the durable launches store before the
+    // PIXELPAD membership pass below.
+    await ensureLaunchesLoaded();
     const merged = new Map<
       string,
       { node: ZoraNode; memberships: Membership[] }
@@ -479,8 +583,25 @@ async function runRefresh(): Promise<RefreshResult> {
       }
     }
 
-    if (merged.size === 0) {
-      throw new Error("Zora API unreachable — showing the last cached feed.");
+    // Health guard: only a refresh that fetched a real universe AND
+    // saw the NEW explore list return data may overwrite the cache.
+    // A crippled refresh keeps the last good cache (memory + Blob)
+    // and records the error instead of serving an empty feed.
+    const freshCount = merged.size;
+    const hasNew = [...merged.values()].some((e) =>
+      e.memberships.some((m) => m.list === "NEW"),
+    );
+    if (freshCount < HEALTH_MIN_COINS || !hasNew) {
+      const msg =
+        `Refresh unhealthy — ${freshCount} coins` +
+        `, NEW list ${hasNew ? "ok" : "empty"}; kept the last good cache.`;
+      cache.error = msg;
+      return {
+        ok: false,
+        coinCount: freshCount,
+        refreshedAt: at.toISOString(),
+        error: msg,
+      };
     }
 
     const verifiedVols = await fetchVerifiedVolumes([...merged.keys()]);
@@ -506,6 +627,9 @@ async function runRefresh(): Promise<RefreshResult> {
     cache.coins = next;
     cache.refreshedAt = at.toISOString();
     cache.error = null;
+    // Healthy: persist the new cache durably (best-effort; a Blob
+    // failure never fails the refresh).
+    await saveFeedCacheToBlob();
     return {
       ok: true,
       coinCount: merged.size,
@@ -591,15 +715,25 @@ export async function getFeed(args: {
   error: string | null;
   stale: boolean;
 }> {
+  // Cold cache (first request on a fresh instance): load the durable
+  // cache from Blob first and serve it immediately — never an empty
+  // feed while a good durable cache exists. Only when there is no
+  // durable cache at all does the refresh run inline.
+  let loadedFromBlob = false;
+  if (cache.coins.size === 0) {
+    loadedFromBlob = await loadFeedCacheFromBlob();
+    if (cache.coins.size === 0) {
+      await refreshOnce();
+    }
+  }
   const stale =
     args.force ||
     !cache.refreshedAt ||
     Date.now() - new Date(cache.refreshedAt).getTime() > STALE_MS;
-  // Cold cache (first request on a fresh instance): there is nothing
-  // to serve, so run one refresh inline. Warm-but-stale caches serve
-  // immediately and let the client background-refresh.
-  if (cache.coins.size === 0) {
-    await refreshOnce();
+  // A durable cache that loaded stale serves immediately and refreshes
+  // in the background, like any warm-but-stale cache.
+  if (loadedFromBlob && stale) {
+    void refreshOnce();
   }
   const rows = [...cache.coins.values()];
   const gainPctOf = (r: CoinRow): number | null => {
@@ -910,8 +1044,10 @@ export async function getBuyQuote(args: {
 }
 
 // ---------------------------------------------------------------------------
-// Launches + setup: in-memory stores (see the README caveat — swap in
-// Vercel KV / Postgres for durable records; the shapes don't change)
+// Launches + setup: in-memory stores backed by the durable Blob store
+// (launches.json holds the launches array, nextLaunchId, and the
+// name-lab pick). Shapes don't change — the Blob layer only makes the
+// same records survive a cold start.
 // ---------------------------------------------------------------------------
 
 export interface Launch {
@@ -932,9 +1068,62 @@ export interface Launch {
   updatedAt: string;
 }
 
-const launchesStore: Launch[] = [];
+let launchesStore: Launch[] = [];
 let nextLaunchId = 1;
 let namePick: string | null = null;
+
+interface LaunchesBlob {
+  launches: Launch[];
+  nextLaunchId: number;
+  namePick: string | null;
+}
+
+function isLaunchesBlob(v: unknown): v is LaunchesBlob {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    Array.isArray(o.launches) &&
+    typeof o.nextLaunchId === "number" &&
+    (o.namePick === null || typeof o.namePick === "string")
+  );
+}
+
+let launchesLoadPromise: Promise<void> | null = null;
+
+// Load the durable launches store once per instance. Callers must
+// await this before reading or mutating the store, or a cold
+// instance would persist over the saved records with an empty store.
+export function ensureLaunchesLoaded(): Promise<void> {
+  if (!launchesLoadPromise) {
+    launchesLoadPromise = (async () => {
+      const raw = await readBlobJson(LAUNCHES_BLOB);
+      if (!isLaunchesBlob(raw)) return;
+      launchesStore = raw.launches;
+      nextLaunchId = raw.nextLaunchId;
+      namePick = raw.namePick;
+    })().catch(() => undefined);
+  }
+  return launchesLoadPromise;
+}
+
+let persistChain: Promise<void> = Promise.resolve();
+
+// Persist the launches store fire-and-forget: the response never
+// waits on Blob, and a failed persist never fails the mutation.
+// Writes run in order (last write wins, always the latest state).
+function persistLaunches(): void {
+  persistChain = persistChain.then(async () => {
+    try {
+      await writeBlobJson(LAUNCHES_BLOB, {
+        launches: launchesStore,
+        nextLaunchId,
+        namePick,
+      } satisfies LaunchesBlob);
+    } catch {
+      // A failed persist never fails the mutation.
+    }
+  });
+}
 
 export function listLaunches(): Launch[] {
   return [...launchesStore].sort((a, b) => b.id - a.id);
@@ -972,6 +1161,7 @@ export function createLaunch(args: {
     updatedAt: now,
   };
   launchesStore.push(launch);
+  persistLaunches();
   return launch;
 }
 
@@ -988,6 +1178,7 @@ export function updateLaunch(
   const launch = getLaunch(id);
   if (!launch) return null;
   Object.assign(launch, patch, { updatedAt: new Date().toISOString() });
+  persistLaunches();
   return launch;
 }
 
@@ -995,6 +1186,7 @@ export function deleteLaunch(id: number): boolean {
   const i = launchesStore.findIndex((l) => l.id === id);
   if (i < 0) return false;
   launchesStore.splice(i, 1);
+  persistLaunches();
   return true;
 }
 
@@ -1050,6 +1242,7 @@ export function getNamePick(): string | null {
 
 export function setNamePick(name: string): void {
   namePick = name;
+  persistLaunches();
 }
 
 // Kept referenced so the art-serving design note stays attached to

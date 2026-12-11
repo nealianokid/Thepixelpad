@@ -49,19 +49,23 @@ hand-off option shows its "setup needed" state.
 
 | Hosted (Muse space)            | Standalone (this project)                     |
 | ------------------------------ | --------------------------------------------- |
-| Server actions + SQLite cache  | `app/api/*` route handlers + in-memory cache  |
+| Server actions + SQLite cache  | `app/api/*` route handlers + in-memory cache in front of Vercel Blob |
 | Coin art copied into blobs     | `/api/art` — same-origin image proxy          |
-| Launch records in the database | `/api/launches` — in-memory store (see below) |
-| Name-lab pick in the database  | `/api/setup` — in-memory store                |
+| Launch records in the database | `/api/launches` — durable in Vercel Blob (`launches.json`) |
+| Name-lab pick in the database  | `/api/setup` — durable in the same Blob record |
 | Daily scheduled feed refresh   | Cache refreshes itself (10-minute TTL)        |
 
-**One honest caveat:** on Vercel's serverless functions the in-memory
-stores (feed cache, launches, name pick) live only as long as a warm
-function instance does, so launch records can reset on a cold start.
-The feed is unaffected (it re-fetches live data). If Pixelpad opens to
-the public and launch records need to be durable, point
-`app/api/launches/route.ts` and `app/api/setup/route.ts` at a real
-store (Vercel KV / Postgres) — the route shapes don't change.
+The feed cache, launch records, and name-lab pick live in memory in
+front of a durable Vercel Blob store (`pixelpad-cache`): every
+healthy feed refresh persists `feed-cache.json`, and every launch
+mutation persists `launches.json`, so cold serverless instances load
+the last good cache instead of serving an empty feed. A refresh only
+overwrites the durable cache when it is healthy (150+ coins and a
+non-empty NEW list); a crippled refresh keeps the last good cache
+and records the error. The Blob store needs `BLOB_READ_WRITE_TOKEN`
+set on the Vercel project (production, preview, and development);
+without it — local dev — the app falls back to pure in-memory
+behavior and nothing crashes.
 
 ## What's inside
 

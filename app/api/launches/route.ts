@@ -2,15 +2,17 @@
 // (deploy pack JSON), POST (create), PATCH (status flow + verified
 // mark-as-launched), DELETE /api/launches?id=<id>.
 //
-// The store is in-memory (lib/data.ts) — see the README caveat about
-// swapping in Vercel KV / Postgres for durable records. Marking a
-// launch "launched" verifies the contract address against the live
-// Zora API before it is accepted, exactly like the hosted version.
+// The store lives in lib/data.ts, in memory in front of a durable
+// Vercel Blob record (launches.json) — cold starts load it before
+// serving. Marking a launch "launched" verifies the contract address
+// against the live Zora API before it is accepted, exactly like the
+// hosted version.
 
 import { NextResponse } from "next/server";
 import {
   createLaunch,
   deleteLaunch,
+  ensureLaunchesLoaded,
   fetchJson,
   getLaunch,
   launchPack,
@@ -50,6 +52,7 @@ function bad(error: string, status = 400) {
 }
 
 export async function GET(req: Request) {
+  await ensureLaunchesLoaded();
   const sp = new URL(req.url).searchParams;
   const pack = sp.get("pack");
   if (pack) {
@@ -63,6 +66,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  await ensureLaunchesLoaded();
   const body = (await req.json().catch(() => null)) as Record<
     string,
     unknown
@@ -131,6 +135,7 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  await ensureLaunchesLoaded();
   const body = (await req.json().catch(() => null)) as Record<
     string,
     unknown
@@ -208,6 +213,7 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  await ensureLaunchesLoaded();
   const id = Number.parseInt(
     new URL(req.url).searchParams.get("id") ?? "",
     10,
