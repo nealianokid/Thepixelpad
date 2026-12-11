@@ -21,6 +21,7 @@ import { BuyPanel } from "./BuyPanel";
 import { GuideView, LaunchView } from "./LaunchGuide";
 import { Portfolio } from "./Portfolio";
 import { EarningsDashboard } from "./EarningsDashboard";
+import { ActivityFeed } from "./ActivityFeed";
 import { WalletButton } from "./Wallet";
 
 // Logo served from Zora's CDN (same rocket as the PAD coin image) until
@@ -81,6 +82,9 @@ export interface CoinDetailData extends Coin {
   dexUrl: string | null;
   basescanUrl: string;
   liveError: string | null;
+  poolId: string | null;
+  chartGeckoterminalUrl: string | null;
+  chartDexscreenerUrl: string | null;
 }
 
 interface FeedResponse {
@@ -187,7 +191,7 @@ export function App() {
 
 function Shell() {
   const [tab, setTab] = useState<
-    "feed" | "portfolio" | "earnings" | "launch" | "archive" | "guide"
+    "feed" | "activity" | "portfolio" | "earnings" | "launch" | "archive" | "guide"
   >("feed");
   const [list, setList] = useState<FeedList>("NEW");
   const [openCoin, setOpenCoin] = useState<string | null>(null);
@@ -234,6 +238,7 @@ function Shell() {
             {(
               [
                 { value: "feed", label: "Feed" },
+                { value: "activity", label: "Activity" },
                 { value: "portfolio", label: "Portfolio" },
                 { value: "earnings", label: "Earnings" },
                 { value: "launch", label: "Launch" },
@@ -267,6 +272,7 @@ function Shell() {
         {tab === "feed" && (
           <FeedView list={list} setList={setList} onOpen={setOpenCoin} />
         )}
+        {tab === "activity" && <ActivityFeed onOpen={setOpenCoin} />}
         {tab === "portfolio" && <Portfolio />}
         {tab === "earnings" && <EarningsDashboard />}
         {tab === "launch" && <LaunchView />}
@@ -902,6 +908,127 @@ function CoinRow({
 }
 
 // ---------------------------------------------------------------------------
+// Live chart — an embedded chart with the pump.fun feel (candles +
+// recent trades). GeckoTerminal is the default (it indexes small V4
+// pools); Dexscreener is the alternate when it has a pair. The URLs
+// are resolved server-side in getCoinDetail — the client only picks
+// which one to show. When neither provider has the pool, the
+// graceful state says so and links to Zora instead of rendering a
+// broken frame.
+// ---------------------------------------------------------------------------
+
+function CoinChart({ detail }: { detail: CoinDetailData }) {
+  const gt = detail.chartGeckoterminalUrl;
+  const dex = detail.chartDexscreenerUrl;
+  const [provider, setProvider] = useState<"geckoterminal" | "dexscreener">(
+    gt ? "geckoterminal" : "dexscreener",
+  );
+
+  if (!gt && !dex) {
+    return (
+      <section aria-label="Chart">
+        <div className="flex items-baseline gap-3">
+          <span className="tag">Chart</span>
+          <h2 className="font-[family-name:var(--font-serif)] text-2xl font-medium">
+            Price chart
+          </h2>
+        </div>
+        <div className="panel mt-4 p-6">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">
+            No chart indexed for this coin yet — neither GeckoTerminal
+            nor Dexscreener has picked up this pool. It usually appears
+            once the pool has a little trading history.
+          </p>
+          <a
+            href={detail.zoraUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-ghost mt-4 inline-block px-4 py-2.5 text-[13px]"
+          >
+            View on Zora ↗
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  // The early return above proves at least one URL exists, so the
+  // "" fallback is unreachable — it only satisfies the types.
+  const src: string =
+    provider === "dexscreener" && dex ? dex : (gt ?? dex ?? "");
+  const providerName =
+    provider === "dexscreener" && dex ? "Dexscreener" : "GeckoTerminal";
+
+  return (
+    <section aria-label="Chart">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <span className="tag">Chart</span>
+        <h2 className="font-[family-name:var(--font-serif)] text-2xl font-medium">
+          Price chart
+        </h2>
+        {gt && dex && (
+          <span
+            className="ml-auto flex gap-2"
+            role="group"
+            aria-label="Chart provider"
+          >
+            {(
+              [
+                ["geckoterminal", "GeckoTerminal"],
+                ["dexscreener", "Dexscreener"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={provider === value}
+                onClick={() => setProvider(value)}
+                className="px-chip px-3 py-1.5 text-xs"
+                style={
+                  provider === value
+                    ? {
+                        borderColor: "var(--accent)",
+                        color: "var(--text)",
+                        background: "var(--surface-alt)",
+                        fontWeight: 600,
+                      }
+                    : { color: "var(--dim)" }
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
+        Candles and recent trades, live from {providerName} — the chart
+        runs on their page, Pixelpad just frames it.
+      </p>
+      <div
+        className="mt-4 overflow-hidden rounded-[var(--radius)]"
+        style={{ border: "1px solid var(--border)" }}
+      >
+        <iframe
+          src={src}
+          title={`${detail.symbol} price chart`}
+          loading="lazy"
+          allow="clipboard-write"
+          allowFullScreen
+          style={{
+            width: "100%",
+            height: 480,
+            display: "block",
+            border: 0,
+            background: "var(--surface)",
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Coin detail overlay
 // ---------------------------------------------------------------------------
 
@@ -1030,6 +1157,8 @@ export function CoinDetail({
                 last cached numbers.
               </p>
             )}
+
+            <CoinChart detail={d} />
 
             <BuyPanel address={d.address} symbol={d.symbol} zoraUrl={d.zoraUrl} />
 

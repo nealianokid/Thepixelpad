@@ -31,6 +31,7 @@
 
 import { CREATOR_SEED } from "./creators-data";
 import { list, put } from "@vercel/blob";
+import { poolIdOf, type PoolKey } from "./sell";
 
 const ZORA_API = "https://api-sdk.zora.engineering";
 const DEX_API = "https://api.dexscreener.com";
@@ -104,6 +105,13 @@ export interface ZoraNode {
   tokenPrice?: { priceInUsdc?: string } | null;
   poolCurrencyToken?: { symbol?: string; name?: string } | null;
   creatorProfile?: { handle?: string } | null;
+  uniswapV4PoolKey?: {
+    token0Address?: string;
+    token1Address?: string;
+    fee?: number;
+    tickSpacing?: number;
+    hookAddress?: string;
+  } | null;
   mediaContent?: {
     mimeType?: string;
     previewImage?: { medium?: string; small?: string } | null;
@@ -120,6 +128,7 @@ interface GtToken {
 
 interface DexPair {
   chainId?: string;
+  pairAddress?: string;
   url?: string;
   priceUsd?: string;
   liquidity?: { usd?: number } | null;
@@ -845,6 +854,14 @@ export interface CoinDetail extends CoinOut {
   dexUrl: string | null;
   basescanUrl: string;
   liveError: string | null;
+  // Chart: the V4 pool id (keccak256 of the Zora poolKey) and the
+  // embed URLs that actually resolve for this coin — GeckoTerminal
+  // by default (it indexes small pools), Dexscreener when it has a
+  // pair. Null on either side means that provider has no chart for
+  // this pool; both null means the graceful "not indexed yet" state.
+  poolId: string | null;
+  chartGeckoterminalUrl: string | null;
+  chartDexscreenerUrl: string | null;
 }
 
 export async function getCoinDetail(addressRaw: string): Promise<CoinDetail> {
@@ -887,6 +904,7 @@ export async function getCoinDetail(addressRaw: string): Promise<CoinDetail> {
   let priceChange6h: number | null = null;
   let priceChange24h: number | null = null;
   let dexUrl: string | null = null;
+  let chartDexscreenerUrl: string | null = null;
   try {
     const d = (await fetchJsonCached(
       `${DEX_API}/latest/dex/tokens/${address}`,
@@ -904,9 +922,64 @@ export async function getCoinDetail(addressRaw: string): Promise<CoinDetail> {
       priceChange6h = pair.priceChange?.h6 ?? null;
       priceChange24h = pair.priceChange?.h24 ?? null;
       dexUrl = pair.url ?? null;
+      // Dexscreener's pair page is the chart: the embed URL is the
+      // pair page with embed params. A pair here means Dexscreener
+      // actually has the pool — the embed HTTP status alone would
+      // not prove that (it serves its app shell for unknown pairs).
+      if (pair.pairAddress) {
+        chartDexscreenerUrl = `https://dexscreener.com/base/${pair.pairAddress}?embed=1&theme=dark&trades=0&info=0`;
+      }
     }
   } catch {
     // Dexscreener enrichment is best-effort.
+  }
+
+  // Chart: the V4 pool id is keccak256(abi.encode(poolKey)) — the
+  // same poolIdOf() the sell path uses (verified against the PRAY
+  // and PAD poolIds). GeckoTerminal indexes V4 pools by that id
+  // even for small coins, so it is the default; Dexscreener is the
+  // alternate when it has a pair (see above). A failed GT lookup
+  // just means no GT chart — never a thrown detail.
+  let poolId: string | null = null;
+  let chartGeckoterminalUrl: string | null = null;
+  const pk = node?.uniswapV4PoolKey;
+  if (
+    pk &&
+    typeof pk.token0Address === "string" &&
+    typeof pk.token1Address === "string" &&
+    typeof pk.fee === "number"
+  ) {
+    const poolKey: PoolKey = {
+      token0Address: pk.token0Address,
+      token1Address: pk.token1Address,
+      fee: pk.fee,
+      tickSpacing: typeof pk.tickSpacing === "number" ? pk.tickSpacing : 0,
+      hookAddress: typeof pk.hookAddress === "string" ? pk.hookAddress : "",
+    };
+    try {
+      poolId = poolIdOf(poolKey);
+    } catch {
+      poolId = null;
+    }
+  }
+  if (poolId) {
+    try {
+      const g = (await fetchJsonCached(
+        `${GT_API}/networks/base/pools/${poolId}`,
+        60_000,
+        12_000,
+      )) as { data?: { id?: string } };
+      if (g.data?.id) {
+        // Official GeckoTerminal embed params (about.geckoterminal.
+        // com/embed-charts): embed=1, info/swaps panels, light
+        // chart off, price candles, 15m default, site background
+        // #0b0a10. swaps=1 keeps the recent-trades rail under the
+        // candles — the pump.fun feel.
+        chartGeckoterminalUrl = `https://www.geckoterminal.com/base/pools/${poolId}?embed=1&info=0&swaps=1&light_chart=0&chart_type=price&resolution=15m&bg_color=0b0a10`;
+      }
+    } catch {
+      // Best-effort: no GeckoTerminal chart for this pool.
+    }
   }
 
   return {
@@ -921,6 +994,9 @@ export async function getCoinDetail(addressRaw: string): Promise<CoinDetail> {
     dexUrl,
     basescanUrl: `https://basescan.org/token/${address}`,
     liveError,
+    poolId,
+    chartGeckoterminalUrl,
+    chartDexscreenerUrl,
   };
 }
 
@@ -1252,3 +1328,370 @@ export function setNamePick(name: string): void {
 // Kept referenced so the art-serving design note stays attached to
 // the data layer it describes.
 void ART_BUDGET_NOTE;
+
+// ---------------------------------------------------------------------------
+// Activity: recent swaps across the circle's coins.
+//
+// Source: Zora's own /coinSwaps endpoint (api-sdk.zora.engineering),
+// found 2026-12-11 — the only keyless per-trade source that actually
+// works for these coins. What did NOT work (verified live, same day):
+//   · Zora REST has no /trades, /coinTrades or /coinActivity (all 404).
+//   · GeckoTerminal /pools/{pool}/transactions 404s for V4 poolIds AND
+//     for a plain V3 pool address — the sub-resource is not served on
+//     the public API.
+//   · Dexscreener has no per-trade endpoint (txns counts only).
+//   · Blockscout token transfers are Cloudflare-challenged from the
+//     VM (403 + "Just a moment..."), so they can't back the seed.
+// /coinSwaps returns the latest 10 swaps per coin (the `count`
+// param is ignored — always 10), newest first, with cursor
+// pagination (only the first page is used: 10 per coin is enough
+// once merged across the pool set). Each node carries activityType
+// BUY/SELL, coinAmount (raw wei), the pool-currency amount and its
+// USD price, sender address + handle when known, tx hash, and
+// block timestamp — everything a row needs, no second lookup.
+//
+// Shape: a cached snapshot, exactly like the feed. The 30-minute
+// seed (scripts/seed-feed-cache.ts) refreshes it after the feed;
+// the route serves the snapshot and the client polls it every 60s.
+// No new cron. A refresh that hits a Zora 429/502/504 stops that
+// phase cold and keeps the last good snapshot — never a retry loop,
+// never a crippled overwrite (health guard: >= 10 events).
+// ---------------------------------------------------------------------------
+
+export interface ActivityEvent {
+  id: string;
+  coinAddress: string;
+  coinSymbol: string;
+  coinName: string;
+  imageUrl: string | null;
+  traderAddress: string;
+  traderHandle: string | null;
+  side: "BUY" | "SELL";
+  coinAmount: number;
+  usdAmount: number | null;
+  poolCurrencySymbol: string | null;
+  txHash: string;
+  timestamp: string;
+}
+
+export interface ActivitySnapshot {
+  events: ActivityEvent[];
+  asOf: string | null;
+  oldestEventAt: string | null;
+  coinsChecked: number;
+  coinsWithSwaps: number;
+  warnings: string[];
+  partial: boolean;
+  stale: boolean;
+}
+
+export interface ActivityRefreshResult {
+  ok: boolean;
+  eventCount: number;
+  coinCount: number;
+  coinsWithSwaps: number;
+  refreshedAt: string;
+  error: string | null;
+}
+
+const ACTIVITY_BLOB = "activity-cache.json";
+// The pool set is the top 30 circle coins by 24h volume plus the
+// house coins — 30–34 /coinSwaps calls per refresh, batched 4.
+// 107 coins x 1 call each would be proportionate too, but the top
+// 30 carry essentially all of the circle's recent trading, and a
+// smaller call set is kinder to Zora's rate limit.
+const ACTIVITY_POOL_COINS = 30;
+const ACTIVITY_MAX_EVENTS = 100;
+const ACTIVITY_MIN_EVENTS = 10;
+const ACTIVITY_SWAP_BATCH = 4;
+const ACTIVITY_STALE_MS = 35 * 60 * 1000;
+
+interface ActivityCacheBlob {
+  events: ActivityEvent[];
+  refreshedAt: string | null;
+  coinsChecked: number;
+  coinsWithSwaps: number;
+  warnings: string[];
+}
+
+function isActivityCacheBlob(v: unknown): v is ActivityCacheBlob {
+  if (typeof v !== "object" || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    Array.isArray(o.events) &&
+    (o.refreshedAt === null || typeof o.refreshedAt === "string") &&
+    typeof o.coinsChecked === "number" &&
+    typeof o.coinsWithSwaps === "number" &&
+    Array.isArray(o.warnings)
+  );
+}
+
+let activityCache: {
+  events: ActivityEvent[];
+  refreshedAt: string | null;
+  coinsChecked: number;
+  coinsWithSwaps: number;
+  warnings: string[];
+} = {
+  events: [],
+  refreshedAt: null,
+  coinsChecked: 0,
+  coinsWithSwaps: 0,
+  warnings: [],
+};
+
+let activityLoadPromise: Promise<boolean> | null = null;
+
+function loadActivityCacheFromBlob(): Promise<boolean> {
+  if (!activityLoadPromise) {
+    activityLoadPromise = (async () => {
+      const raw = await readBlobJson(ACTIVITY_BLOB);
+      if (!isActivityCacheBlob(raw) || raw.events.length === 0) return false;
+      activityCache = {
+        events: raw.events,
+        refreshedAt: raw.refreshedAt,
+        coinsChecked: raw.coinsChecked,
+        coinsWithSwaps: raw.coinsWithSwaps,
+        warnings: raw.warnings,
+      };
+      return true;
+    })().catch(() => false);
+  }
+  return activityLoadPromise;
+}
+
+async function saveActivityCacheToBlob(): Promise<void> {
+  try {
+    await writeBlobJson(ACTIVITY_BLOB, {
+      events: activityCache.events,
+      refreshedAt: activityCache.refreshedAt,
+      coinsChecked: activityCache.coinsChecked,
+      coinsWithSwaps: activityCache.coinsWithSwaps,
+      warnings: activityCache.warnings,
+    } satisfies ActivityCacheBlob);
+  } catch {
+    // A failed persist never fails the refresh.
+  }
+}
+
+interface SwapNode {
+  id?: string;
+  activityType?: string;
+  coinAmount?: string;
+  blockTimestamp?: string;
+  transactionHash?: string;
+  senderAddress?: string;
+  senderProfile?: { handle?: string | null } | null;
+  currencyAmountWithPrice?: {
+    priceUsdc?: string | null;
+    currencyAmount?: { amountDecimal?: number | string | null } | null;
+  } | null;
+}
+
+// One page (10 swaps, newest first) for one coin. Throws an error
+// carrying .status on HTTP failure so the caller can stop cold on
+// a rate limit (429/502/504) instead of retrying into it.
+async function fetchCoinSwaps(address: string): Promise<SwapNode[]> {
+  const res = await fetch(
+    `${ZORA_API}/coinSwaps?address=${address}&chainId=8453`,
+    {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    },
+  );
+  if (!res.ok) {
+    const err = new Error(
+      `HTTP ${res.status} from api-sdk.zora.engineering`,
+    ) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  const data = (await res.json()) as {
+    zora20Token?: {
+      swapActivities?: { edges?: Array<{ node?: SwapNode }> };
+    };
+  };
+  return (data.zora20Token?.swapActivities?.edges ?? [])
+    .map((e) => e.node)
+    .filter((n): n is SwapNode => !!n);
+}
+
+async function runActivityRefresh(): Promise<ActivityRefreshResult> {
+  const at = new Date();
+  // The pool set comes from the feed cache (warmed by the seed's
+  // feed refresh first): top 30 circle coins by 24h volume, plus
+  // the house coins, deduped. Coin metadata (symbol, art, price)
+  // rides along from the same cache rows — no extra lookups.
+  const circle = await getFeed({ list: "CIRCLE", force: false });
+  const house = await getFeed({ list: "HOUSE", force: false });
+  const poolMap = new Map<string, CoinOut>();
+  for (const c of [...circle.coins]
+    .sort((a, b) => b.volume24h - a.volume24h)
+    .slice(0, ACTIVITY_POOL_COINS)) {
+    poolMap.set(c.address, c);
+  }
+  for (const c of house.coins) poolMap.set(c.address, c);
+  const pool = [...poolMap.values()];
+
+  let stoppedCold = false;
+  let rateLimitHit = false;
+  const perCoin: Array<{ coin: CoinOut; swaps: SwapNode[] }> = [];
+  for (let i = 0; i < pool.length; i += ACTIVITY_SWAP_BATCH) {
+    if (stoppedCold) break;
+    const chunk = pool.slice(i, i + ACTIVITY_SWAP_BATCH);
+    await Promise.all(
+      chunk.map(async (coin) => {
+        if (stoppedCold) return;
+        try {
+          const swaps = await fetchCoinSwaps(coin.address);
+          perCoin.push({ coin, swaps });
+        } catch (e) {
+          const status = (e as { status?: number } | null)?.status;
+          if (status === 429 || status === 502 || status === 504) {
+            stoppedCold = true;
+            rateLimitHit = true;
+          }
+          // Any other per-coin failure: that coin contributes
+          // nothing, and the refresh carries on with the rest.
+        }
+      }),
+    );
+  }
+
+  const seen = new Set<string>();
+  const events: ActivityEvent[] = [];
+  let coinsWithSwaps = 0;
+  for (const { coin, swaps } of perCoin) {
+    if (swaps.length > 0) coinsWithSwaps++;
+    for (const n of swaps) {
+      if (!n.blockTimestamp || !n.transactionHash) continue;
+      const id =
+        typeof n.id === "string" && n.id
+          ? n.id
+          : `${coin.address}:${n.transactionHash}:${n.blockTimestamp}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const coinAmount = rawToTokens(n.coinAmount ?? "0");
+      const curAmount = numOrNull(
+        n.currencyAmountWithPrice?.currencyAmount?.amountDecimal,
+      );
+      const curPrice = numOrNull(n.currencyAmountWithPrice?.priceUsdc);
+      // USD is the pool-currency leg priced in USDC — verified
+      // live: a DISCO buy of 101,258 tokens = 16,417.59 CC x
+      // $0.00003024 = $0.50. Fallback is the coin leg priced from
+      // the feed cache; neither available means null, never a
+      // guessed number.
+      let usdAmount: number | null = null;
+      if (curAmount !== null && curPrice !== null) {
+        usdAmount = curAmount * curPrice;
+      } else if (coin.priceUsd !== null && coinAmount > 0) {
+        usdAmount = coinAmount * coin.priceUsd;
+      }
+      events.push({
+        id,
+        coinAddress: coin.address,
+        coinSymbol: coin.symbol,
+        coinName: coin.name,
+        imageUrl: coin.imageUrl,
+        traderAddress: (n.senderAddress ?? "").toLowerCase(),
+        traderHandle: n.senderProfile?.handle ?? null,
+        side: n.activityType === "SELL" ? "SELL" : "BUY",
+        coinAmount,
+        usdAmount,
+        poolCurrencySymbol: coin.poolCurrencySymbol,
+        txHash: n.transactionHash,
+        timestamp: n.blockTimestamp,
+      });
+    }
+  }
+  events.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+  const kept = events.slice(0, ACTIVITY_MAX_EVENTS);
+
+  // Health guard: a rate-limited refresh keeps the last good
+  // snapshot, and so does a suspiciously thin one (a healthy run
+  // across 30+ coins returns well over 10 swaps — DISCO alone has
+  // 1,682 lifetime swaps). Either way the error is recorded, not
+  // served as an empty feed.
+  if (rateLimitHit) {
+    const msg =
+      "Zora rate-limited the swaps lookup — kept the last good activity snapshot.";
+    activityCache.warnings = [msg];
+    return {
+      ok: false,
+      eventCount: activityCache.events.length,
+      coinCount: pool.length,
+      coinsWithSwaps,
+      refreshedAt: at.toISOString(),
+      error: msg,
+    };
+  }
+  if (kept.length < ACTIVITY_MIN_EVENTS) {
+    const msg =
+      `Activity refresh thin — ${kept.length} events across ${pool.length} coins; kept the last good snapshot.`;
+    activityCache.warnings = [msg];
+    return {
+      ok: false,
+      eventCount: activityCache.events.length,
+      coinCount: pool.length,
+      coinsWithSwaps,
+      refreshedAt: at.toISOString(),
+      error: msg,
+    };
+  }
+
+  activityCache = {
+    events: kept,
+    refreshedAt: at.toISOString(),
+    coinsChecked: pool.length,
+    coinsWithSwaps,
+    warnings: [],
+  };
+  await saveActivityCacheToBlob();
+  return {
+    ok: true,
+    eventCount: kept.length,
+    coinCount: pool.length,
+    coinsWithSwaps,
+    refreshedAt: at.toISOString(),
+    error: null,
+  };
+}
+
+let activityRefreshInFlight: Promise<ActivityRefreshResult> | null = null;
+
+export function refreshActivityOnce(): Promise<ActivityRefreshResult> {
+  if (!activityRefreshInFlight) {
+    activityRefreshInFlight = runActivityRefresh().finally(() => {
+      activityRefreshInFlight = null;
+    });
+  }
+  return activityRefreshInFlight;
+}
+
+// Serve the cached snapshot immediately with an honest as-of
+// timestamp. Cold instances load the durable Blob cache first;
+// only with no durable cache at all does the refresh run inline.
+export async function getActivity(): Promise<ActivitySnapshot> {
+  if (activityCache.events.length === 0) {
+    const loaded = await loadActivityCacheFromBlob();
+    if (!loaded) {
+      await refreshActivityOnce();
+    }
+  }
+  const stale =
+    !activityCache.refreshedAt ||
+    Date.now() - new Date(activityCache.refreshedAt).getTime() >
+      ACTIVITY_STALE_MS;
+  const events = activityCache.events;
+  return {
+    events,
+    asOf: activityCache.refreshedAt,
+    oldestEventAt:
+      events.length > 0 ? events[events.length - 1].timestamp : null,
+    coinsChecked: activityCache.coinsChecked,
+    coinsWithSwaps: activityCache.coinsWithSwaps,
+    warnings: activityCache.warnings,
+    partial: activityCache.warnings.length > 0,
+    stale,
+  };
+}
