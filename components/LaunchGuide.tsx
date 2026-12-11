@@ -8,6 +8,17 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CoinArt, fmtUsd, shortAddr, timeAgo } from "./ui";
 import { useWallet } from "./Wallet";
+import {
+  WALLET_APP_LINKS,
+  matchWalletApp,
+  openInWalletApp,
+} from "./Wallet";
+import {
+  FIRST_BUY_USD,
+  LAUNCH_FEE_USD,
+  useUserSignedDeploy,
+  type DeployPhase,
+} from "../lib/deploy-user-signed";
 
 // Launch records live behind this project's own API routes
 // (app/api/launches, app/api/setup) — the standalone twin of the
@@ -113,7 +124,6 @@ const BACKING_OPTIONS: Array<{
 ];
 
 const AGENT_SMART_WALLET = "0xcc8f42fc616a08467216d26b74f66ace700f6684";
-const NEAL_MAIN_WALLET = "0xe9b96074db017f043e71165ca5b046e57ee1cba2";
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -162,7 +172,7 @@ export function LaunchView() {
   const [backing, setBacking] = useState<Backing>("ZORA");
   const [targetMcap, setTargetMcap] = useState("");
   const [firstBuy, setFirstBuy] = useState("");
-  const [creatorWallet, setCreatorWallet] = useState(NEAL_MAIN_WALLET);
+  const [creatorWallet, setCreatorWallet] = useState("");
   const [referrerWallet, setReferrerWallet] = useState(AGENT_SMART_WALLET);
   const wallet = useWallet();
   const [image, setImage] = useState<{
@@ -497,9 +507,9 @@ export function LaunchView() {
               onChange={(e) => setReferrerWallet(e.target.value)}
             />
             <p className="mt-1 text-xs text-[var(--dim)]">
-              Earns 0.20% of all volume on this coin, forever. Prefilled with
-              the agent smart wallet — an open call, change it if you want
-              Neal's main wallet instead.
+              Earns 0.20% of all volume on this coin, forever. Prefilled
+              with the Pixelpad platform wallet — change it to any 0x
+              address.
             </p>
           </div>
         </div>
@@ -642,6 +652,318 @@ function PackButtons({
       >
         Download JSON
       </button>
+    </div>
+  );
+}
+
+function DeployStepIcon({ state }: { state: "pending" | "active" | "done" | "failed" }) {
+  const style: Record<string, { color: string }> = {
+    done: { color: "var(--green)" },
+    active: { color: "var(--yellow)" },
+    failed: { color: "var(--red)" },
+    pending: { color: "var(--dim)" },
+  };
+  const mark =
+    state === "done" ? "✓" : state === "active" ? "…" : state === "failed" ? "✕" : "○";
+  return (
+    <span aria-hidden className="font-mono text-xs font-bold" style={style[state]}>
+      {mark}
+    </span>
+  );
+}
+
+function isSendingPhase(phase: DeployPhase): boolean {
+  return (
+    phase === "sending-fee" ||
+    phase === "sending-deploy" ||
+    phase === "sending-buy"
+  );
+}
+
+// User-signed deploy: the visitor's wallet signs the CoinFactory
+// create, so the coin lands on THEIR profile — the 10M creator cut
+// and the 0.50% creator rewards go to them, and the platform
+// referrer is set explicitly at creation. Three signatures, in
+// order: the $0.50 launch fee (ETH), the factory deploy (value 0),
+// the $0.50 opening buy. The signing flow lives in
+// lib/deploy-user-signed.ts; the deploy template itself is built
+// server-side by POST /api/deploy-template (see
+// USER_SIGNED_DEPLOY_PLAN.md) — that route is the last piece
+// before this panel can fire a real deploy.
+function UserSignedDeployPanel({
+  launch,
+  onDeployed,
+}: {
+  launch: Launch;
+  onDeployed: (coinAddress: string, deployTxHash: string) => void;
+}) {
+  const wallet = useWallet();
+  const account = wallet.account;
+  const { state, start } = useUserSignedDeploy({ launch, onDeployed });
+  const phase = state.phase;
+
+  const busy =
+    phase !== "idle" && phase !== "failed" && phase !== "deployed";
+  const sending = isSendingPhase(phase);
+  const creatorMismatch =
+    !!account &&
+    launch.creatorWallet.toLowerCase() !== account.toLowerCase();
+  const appMatch = matchWalletApp(wallet.peerWalletName);
+  const walletAppName =
+    appMatch?.name ?? wallet.peerWalletName ?? "your wallet";
+  const firstBuyUsd = state.template?.firstBuyUsd ?? FIRST_BUY_USD;
+
+  return (
+    <div
+      className="mt-5 space-y-4 pt-5"
+      style={{ borderTop: "1px solid var(--border)" }}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h4 className="font-[family-name:var(--font-serif)] text-lg font-medium">
+          Deploy from your wallet
+        </h4>
+        {phase === "deployed" ? (
+          <span className="status-live">● DEPLOYED</span>
+        ) : (
+          <span className="status-planned">○ PROTOTYPE</span>
+        )}
+      </div>
+      <p className="text-[13px] leading-relaxed text-[var(--dim)]">
+        Your wallet signs the deploy — the coin lands on your profile
+        with the 10M creator cut and the 0.50% creator rewards, and
+        the referrer ({shortAddr(launch.referrerWallet)}, 0.20% of
+        volume forever) is set at creation and can&apos;t change
+        later. Pixelpad never holds your keys. Three signatures: the
+        $0.50 fee, the deploy itself, then the $0.50 opening buy.
+      </p>
+
+      <div
+        className="space-y-2 p-4 font-mono text-xs leading-relaxed sm:p-5"
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: 10,
+          background: "var(--ink)",
+        }}
+      >
+        <div className="flex justify-between gap-3">
+          <span className="text-[var(--dim)]">CREATOR / PAYOUT</span>
+          <span>{account ? shortAddr(account) : "connect a wallet"}</span>
+        </div>
+        <div className="flex justify-between gap-3">
+          <span className="text-[var(--dim)]">PLATFORM REFERRER</span>
+          <span>{shortAddr(launch.referrerWallet)}</span>
+        </div>
+        <div className="flex justify-between gap-3">
+          <span className="text-[var(--dim)]">POOL</span>
+          <span>
+            {launch.backingCurrency === "CC_8BITKID"
+              ? "$8bitkid CC"
+              : launch.backingCurrency}
+            {" · Uniswap V4"}
+          </span>
+        </div>
+        <div className="flex justify-between gap-3">
+          <span className="text-[var(--dim)]">LAUNCH FEE</span>
+          <span>${LAUNCH_FEE_USD.toFixed(2)} in ETH + gas</span>
+        </div>
+        <div className="flex justify-between gap-3">
+          <span className="text-[var(--dim)]">OPENING BUY</span>
+          <span>${firstBuyUsd.toFixed(2)}</span>
+        </div>
+        {state.template && (
+          <>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--dim)]">PREDICTED COIN</span>
+              <span className="break-all">
+                {shortAddr(state.template.predictedCoinAddress)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[var(--dim)]">IMPLIED START MCAP</span>
+              <span>
+                ${state.template.impliedMarketCapUsd.toFixed(2)}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {creatorMismatch && (
+        <p role="alert" className="text-sm font-medium leading-relaxed text-[var(--yellow)]">
+          This pack names {shortAddr(launch.creatorWallet)} as creator,
+          but your connected wallet is {shortAddr(account ?? "")}. The
+          deploy signs as the creator — delete this pack and rebuild
+          it with the connected wallet, or connect the wallet the pack
+          names.
+        </p>
+      )}
+
+      {(phase === "idle" || phase === "failed") && !creatorMismatch && (
+        <>
+          {!account && (
+            <button
+              type="button"
+              onClick={wallet.openConnect}
+              className="btn-accent w-full px-4 py-3.5 text-[15px]"
+            >
+              Connect wallet to deploy
+            </button>
+          )}
+          {account && !wallet.onBase && (
+            <button
+              type="button"
+              onClick={() => void wallet.switchToBase()}
+              className="btn-accent w-full px-4 py-3.5 text-[15px]"
+            >
+              Switch to Base to deploy
+            </button>
+          )}
+          {account && wallet.onBase && (
+            <button
+              type="button"
+              onClick={() => void start()}
+              disabled={busy}
+              className="btn-accent w-full px-4 py-4 text-[15px] disabled:opacity-60"
+            >
+              {phase === "failed"
+                ? "Try the deploy again"
+                : `Deploy $${launch.ticker} from your wallet`}
+            </button>
+          )}
+          {state.templateServiceLive === false && (
+            <p className="text-[13px] leading-relaxed text-[var(--dim)]">
+              The deploy service isn&apos;t live yet — the signing flow
+              above is ready, but the server route that builds the
+              deploy template is still being wired up. Your pack is
+              saved below; try again once it lands.
+            </p>
+          )}
+        </>
+      )}
+
+      {(busy || phase === "deployed") && (
+        <div className="space-y-2.5">
+          {state.steps.map((step) => (
+            <div
+              key={step.id}
+              className="flex items-start gap-3 text-sm"
+            >
+              <DeployStepIcon state={step.state} />
+              <div className="min-w-0 flex-1">
+                <span className="font-medium">{step.label}</span>
+                {step.note && (
+                  <span className="block text-xs text-[var(--dim)]">
+                    {step.note}
+                  </span>
+                )}
+                {step.txHash && (
+                  <span className="block break-all font-mono text-[11px] text-[var(--dim)]">
+                    TX{" "}
+                    <a
+                      className="text-[var(--accent2)] underline"
+                      href={`https://basescan.org/tx/${step.txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {step.txHash}
+                    </a>
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {sending && (
+        <div className="mt-2">
+          <p className="font-mono text-xs text-[var(--dim)]">
+            Waiting for your signature in {walletAppName}…
+          </p>
+          {wallet.via === "walletconnect" && (
+            <>
+              <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-[var(--dim)]">
+                The request was sent to {walletAppName} over
+                WalletConnect. Tap the button to open the app — the
+                approval is waiting inside it.
+              </p>
+              {appMatch ? (
+                <button
+                  type="button"
+                  onClick={() => wallet.openWalletApp()}
+                  className="btn-accent mt-3 w-full px-4 py-4 text-[15px]"
+                >
+                  Open {appMatch.name} to approve
+                </button>
+              ) : (
+                <div className="mt-3 flex flex-col gap-2">
+                  {WALLET_APP_LINKS.map((l) => (
+                    <button
+                      key={l.name}
+                      type="button"
+                      onClick={() => openInWalletApp(l.schemeHref)}
+                      className="btn-accent px-4 py-3.5 text-[15px]"
+                    >
+                      Open {l.name} to approve
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {phase === "deployed" && state.coinAddress && (
+        <div
+          className="p-4 sm:p-5"
+          style={{
+            border: "1px solid var(--green)",
+            borderRadius: 10,
+            background: "var(--ink)",
+          }}
+          aria-live="polite"
+        >
+          <p className="font-[family-name:var(--font-serif)] text-xl font-medium text-[var(--green)]">
+            Launched ✓
+          </p>
+          <p className="mt-2 text-[15px] leading-relaxed">
+            {launch.name} (${launch.ticker}) is live — the coin is
+            yours, on your profile.
+            {state.firstBuyReceived !== null &&
+              ` The opening buy landed ${state.firstBuyReceived.toLocaleString("en-US", { maximumFractionDigits: 2 })} $${launch.ticker}.`}
+          </p>
+          <p className="mt-2 break-all font-mono text-[11px]">
+            <a
+              className="text-[var(--accent2)] underline"
+              href={`https://zora.co/coin/base:${state.coinAddress}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {state.coinAddress}
+            </a>
+          </p>
+          {state.deployTxHash && (
+            <p className="mt-1 break-all font-mono text-[11px] text-[var(--dim)]">
+              DEPLOY TX{" "}
+              <a
+                className="text-[var(--accent2)] underline"
+                href={`https://basescan.org/tx/${state.deployTxHash}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {state.deployTxHash}
+              </a>
+            </p>
+          )}
+        </div>
+      )}
+
+      {state.error && (
+        <p role="alert" className="text-sm font-medium text-[var(--red)]">
+          {state.error}
+        </p>
+      )}
     </div>
   );
 }
@@ -790,6 +1112,19 @@ function LaunchCard({ launch }: { launch: Launch }) {
           </button>
         )}
       </div>
+
+      {launch.status !== "launched" && !launch.contractAddress && (
+        <UserSignedDeployPanel
+          launch={launch}
+          onDeployed={(coinAddress, txHash) =>
+            update.mutate({
+              status: "launched",
+              contractAddress: coinAddress,
+              txHash: txHash ? txHash : null,
+            })
+          }
+        />
+      )}
 
       {launch.status !== "launched" && (
         <div
@@ -1095,7 +1430,7 @@ export function GuideView() {
         <div className="mt-4">
           {[
             { label: "New Drops feed — live Zora data", live: true },
-            { label: "The 101 — the feed's circle: creators traded with since Oct 1, 2026", live: true },
+            { label: "My Circle — 101 curated creators in the feed", live: true },
             { label: "Creator archive — all 1,575 creators, browsable", live: true },
             { label: "Buying through this site — your wallet signs", live: true },
             { label: "Connect wallet — MetaMask, Coinbase Wallet, Rainbow, wallet-app browsers", live: true },
@@ -1104,7 +1439,7 @@ export function GuideView() {
             { label: "Pipeline deploys — PAD, BAGS, 8BITKID ran on it", live: true },
             { label: "Referrer earnings — 0.20% on pad launches, 0.04% on site trades", live: true },
             { label: "User-signed deploys from the browser", live: false },
-            { label: "Open public launches — v1 is the crew's own pad", live: false },
+            { label: "Open public launches — access is curated for now", live: false },
             { label: "Final name — the lab above is still open", live: false },
           ].map((row, i, arr) => (
             <div

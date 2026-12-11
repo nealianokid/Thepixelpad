@@ -6,17 +6,20 @@
 // kept as the mark (pixel type survives only as seasoning).
 //
 // Shell: header (rocket + wordmark + chain readout) and a mono ticker,
-// then four tabs. The Feed leads with the Circle list — coins from the
-// 101 creators traded with since Oct 1, 2026 — over the live Zora cache
-// (refreshed from the Zora API); the Archive browses the full
-// 1,575-creator list behind it. Launch prepares deploy packs for the
-// team's pipeline, Guide explains the mechanics. Coin detail opens as
-// an overlay and carries the on-site buy panel.
+// then four tabs. The Feed leads with New Drops over the live Zora
+// cache; Top Volume and Top Gainers rank the same public universe,
+// My Circle is the curated 101-creator view (personalization is a
+// later layer — a visitor will be able to shape their own circle),
+// and the Archive browses the full 1,575-creator list behind it.
+// Launch prepares deploy packs for the team's pipeline, Guide
+// explains the mechanics. Coin detail opens as an overlay and
+// carries the on-site buy panel.
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuyPanel } from "./BuyPanel";
 import { GuideView, LaunchView } from "./LaunchGuide";
+import { Portfolio } from "./Portfolio";
 import { WalletButton } from "./Wallet";
 
 // Logo served from Zora's CDN (same rocket as the PAD coin image) until
@@ -124,30 +127,43 @@ shortAddr,
 timeAgo,
 } from "./ui";
 
-type FeedList = "CIRCLE" | "NEW" | "PIXELPAD" | "HOUSE";
+// Feed lists, public discovery first. My Circle is the curated
+// 101-creator view — an optional, named view a visitor can later
+// make their own; it is not the site's default voice.
+type FeedList =
+  | "NEW"
+  | "TOP_VOLUME_24H"
+  | "TOP_GAINERS"
+  | "CIRCLE"
+  | "PIXELPAD"
+  | "HOUSE";
 
 const FEED_TABS: Array<{ value: FeedList; label: string }> = [
-  { value: "CIRCLE", label: "The 101 · Oct+" },
   { value: "NEW", label: "New drops" },
+  { value: "TOP_VOLUME_24H", label: "Top volume" },
+  { value: "TOP_GAINERS", label: "Top gainers" },
+  { value: "CIRCLE", label: "My Circle" },
   { value: "PIXELPAD", label: "Pixelpad launches" },
 ];
 
 const FEED_SORT_LABEL: Record<FeedList, string> = {
-  CIRCLE: "Sorted · last traded first",
   NEW: "Sorted · newest first",
+  TOP_VOLUME_24H: "Sorted · most 24h volume first",
+  TOP_GAINERS: "Sorted · biggest 24h gain first",
+  CIRCLE: "Sorted · curator's order",
   PIXELPAD: "Sorted · launch order",
   HOUSE: "Sorted · newest first",
 };
 
 const HOUSE_NOTES: Record<string, string> = {
   "0x624905890049be779890a9c2ecee8581dd4f1c43":
-    "Pixelpad (PAD) — the pad's own promo coin, ZORA-paired, launched Dec 2026",
+    "Pixelpad (PAD) — the launchpad's own promo coin, ZORA-paired, launched Dec 2026",
   "0x4e98960aef8303acbc4354cfa036bc9db6393d8f":
     "FUNNY MONEY (BAGS) — WETH-backed, launched Nov 27, 2026",
   "0x389e6b5863ff5980c7e8bc79f541ab26993a1ec1":
     "8BITKID content coin — paired to $8bitkid CC, launched Dec 4, 2026",
   "0x76230ae5625b54f00c93e803ea8d8a987b5a7dc9":
-    "$8bitkid — the creator coin the workshop runs on",
+    "$8bitkid — creator coin, ZORA-paired",
 };
 
 // Ticking clock for the live readouts (header + feed status panel).
@@ -169,10 +185,10 @@ export function App() {
 }
 
 function Shell() {
-  const [tab, setTab] = useState<"feed" | "launch" | "archive" | "guide">(
-    "feed",
-  );
-  const [list, setList] = useState<FeedList>("CIRCLE");
+  const [tab, setTab] = useState<
+    "feed" | "portfolio" | "launch" | "archive" | "guide"
+  >("feed");
+  const [list, setList] = useState<FeedList>("NEW");
   const [openCoin, setOpenCoin] = useState<string | null>(null);
   const now = useNow();
 
@@ -213,10 +229,11 @@ function Shell() {
           className="mx-auto max-w-3xl px-5 pb-5 sm:px-6"
           aria-label="Pixelpad sections"
         >
-          <div className="flex gap-8 border-b border-[var(--border)]">
+          <div className="flex gap-6 border-b border-[var(--border)] sm:gap-8">
             {(
               [
                 { value: "feed", label: "Feed" },
+                { value: "portfolio", label: "Portfolio" },
                 { value: "launch", label: "Launch" },
                 { value: "archive", label: "Archive" },
                 { value: "guide", label: "Guide" },
@@ -248,6 +265,7 @@ function Shell() {
         {tab === "feed" && (
           <FeedView list={list} setList={setList} onOpen={setOpenCoin} />
         )}
+        {tab === "portfolio" && <Portfolio />}
         {tab === "launch" && <LaunchView />}
         {tab === "archive" && <ArchiveView onOpen={setOpenCoin} />}
         {tab === "guide" && <GuideView />}
@@ -469,10 +487,10 @@ function FeedView({
 
       {list === "CIRCLE" && (
         <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          Coins from the 101 creators traded with since Oct 1, 2026 —
-          the live circle, newest trade first. The other 1,474 creators
-          from the full history stay in the Archive; they don't refill
-          this feed.
+          My Circle — a hand-picked set of 101 creators, curated for
+          this launchpad, and built so you can make it your own
+          later. The other 1,474 creators from the full history stay
+          in the Archive; they don't refill this feed.
         </p>
       )}
 
@@ -532,8 +550,8 @@ function FeedView({
               ? "No Pixelpad launches yet. Build a pack on the Launch tab, deploy it through the pipeline, then link the contract — it lands here with live stats."
               : list === "CIRCLE"
                 ? refresh.isPending
-                  ? "The circle's coins are loading — the refresh is fetching the 101 creators' coins from Zora now."
-                  : "No circle coins cached yet. Hit refresh to pull the 101 creators' coins from Zora."
+                  ? "My Circle's coins are loading — the refresh is fetching the circle's coins from Zora now."
+                  : "No circle coins cached yet. Hit refresh to pull them from Zora."
                 : refresh.isPending
                   ? "Nothing cached yet — the first refresh is running now, coins land here in a moment."
                   : "Nothing in this list right now. Hit refresh to pull the latest from Zora."}
@@ -554,19 +572,19 @@ function FeedView({
         ))}
       </div>
 
-      {/* From the workshop */}
+      {/* Featured — coins launched through the pad */}
       {house.data && house.data.coins.length > 0 && (
         <section className="pt-4">
           <div className="flex items-baseline gap-3">
-            <span className="tag">Workshop</span>
+            <span className="tag">Featured</span>
             <h2 className="font-[family-name:var(--font-serif)] text-2xl font-medium">
-              From the workshop
+              From the launchpad
             </h2>
             <span className="status-live">● Live</span>
           </div>
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-            Real coins the crew behind Pixelpad already launched with
-            this same deploy pipeline — measured, not promised.
+            Coins launched through this same deploy pipeline — live
+            stats, no promises.
           </p>
           <div className="mt-4">
             {house.data.coins.map((c, i) => (
@@ -642,13 +660,13 @@ function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
           </h2>
         </div>
         <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          The full list behind the feed: 1,575 creators the 8bitkid and
-          8bitbase wallets traded with, most trades first — 112,076
-          trades distilled on Dec 9, 2026. The{" "}
-          {data ? fmtInt(data.feedCount) : "101"} whose last trade landed
-          on or after Oct 1, 2026 are the feed's circle; the rest are
-          history, kept here for browsing. Tap a creator with a coin to
-          open it; anyone else links to their Zora profile.
+          Every creator in the archive: 1,575 creators ranked by
+          trading activity — 112,076 trades in the dataset, compiled
+          Dec 9, 2026. The{" "}
+          {data ? fmtInt(data.feedCount) : "101"} in My Circle are the
+          ones active since Oct 1, 2026; the rest are history, kept
+          here for browsing. Tap a creator with a coin to open it;
+          anyone else links to their Zora profile.
         </p>
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -660,7 +678,7 @@ function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
             {(
               [
                 { value: "all", label: "All creators" },
-                { value: "feed", label: "In the feed · Oct+" },
+                { value: "feed", label: "In My Circle" },
               ] as const
             ).map((t) => (
               <button
@@ -724,7 +742,7 @@ function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
           <div className="panel mt-6 p-6 sm:p-8">
             <p className="text-sm leading-relaxed text-[var(--dim)]">
               No creators match that search
-              {scope === "feed" ? " inside the Oct+ circle" : ""}. Try a
+              {scope === "feed" ? " inside My Circle" : ""}. Try a
               handle fragment or a wallet address.
             </p>
           </div>
@@ -799,7 +817,7 @@ function CreatorRow({
     </>
   );
   const cls =
-    "flex w-full items-center gap-4 py-4 text-left transition-colors hover:bg-[var(--surface)]";
+    "flex w-full items-center gap-4 py-4 text-left transition-colors hover:bg-[var(--surface)] active:bg-[var(--surface-alt)]";
   if (creator.creatorCoinAddress) {
     return (
       <button
@@ -837,7 +855,7 @@ function CoinRow({
     <button
       type="button"
       onClick={() => onOpen(coin.address)}
-      className="flex w-full items-center gap-4 py-5 text-left transition-colors hover:bg-[var(--surface)]"
+      className="flex w-full items-center gap-4 py-5 text-left transition-colors hover:bg-[var(--surface)] active:bg-[var(--surface-alt)]"
       aria-label={`${coin.name} ($${coin.symbol}) details`}
     >
       <span
@@ -865,14 +883,15 @@ function CoinRow({
       </span>
       <span className="shrink-0 text-right">
         <span className="block text-[17px] font-medium tabular-nums">
-          {fmtUsd(coin.marketCap)}
+          {fmtPrice(coin.priceUsd)}
         </span>
-        <span
-          className="mt-1 block font-mono text-[11px]"
-          style={{ color: up ? "var(--green)" : "var(--red)" }}
-        >
-          {fmtDelta(deltaPct(coin.marketCap, coin.marketCapDelta24h))} · vol{" "}
-          {fmtUsd(coin.volume24h)}
+        <span className="mt-1 block font-mono text-[11px]">
+          <span className="text-[var(--dim)]">
+            MC {fmtUsd(coin.marketCap)}
+          </span>{" "}
+          <span style={{ color: up ? "var(--green)" : "var(--red)" }}>
+            {fmtDelta(deltaPct(coin.marketCap, coin.marketCapDelta24h))}
+          </span>
         </span>
       </span>
     </button>
@@ -949,7 +968,7 @@ export function CoinDetail({
                 />
               </span>
               <div className="min-w-0">
-                <h2 className="font-[family-name:var(--font-serif)] text-4xl font-medium leading-[1.05]">
+                <h2 className="font-[family-name:var(--font-serif)] text-[32px] font-medium leading-[1.05] sm:text-4xl">
                   {d.name}{" "}
                   <span className="whitespace-nowrap font-mono text-base text-[var(--accent2)]">
                     ${d.symbol}
@@ -977,7 +996,7 @@ export function CoinDetail({
             )}
 
             <div className="grid grid-cols-2 gap-x-8 gap-y-7 sm:grid-cols-3">
-              <Stat label="Price" value={fmtPrice(d.priceUsd)} />
+              <Stat label="Price" value={fmtPrice(d.priceUsd)} large />
               <Stat label="Market cap" value={fmtUsd(d.marketCap)} />
               <Stat
                 label="24h change"

@@ -169,10 +169,14 @@ export function Stat({
   label,
   value,
   tone,
+  large,
 }: {
   label: string;
   value: string;
   tone?: "up" | "down" | undefined;
+  // Hero stat: the one number a screen leads with (coin price on
+  // the detail page) gets the bigger serif size.
+  large?: boolean;
 }) {
   const color =
     tone === "up"
@@ -186,7 +190,9 @@ export function Stat({
         {label}
       </div>
       <div
-        className="mt-1.5 font-[family-name:var(--font-serif)] text-[26px] font-medium leading-none tabular-nums"
+        className={`mt-1.5 font-[family-name:var(--font-serif)] font-medium leading-none tabular-nums ${
+          large ? "text-[32px]" : "text-[26px]"
+        }`}
         style={{ color }}
       >
         {value}

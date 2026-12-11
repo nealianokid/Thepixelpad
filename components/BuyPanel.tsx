@@ -844,7 +844,7 @@ export function BuyPanel({
           <div className="flex gap-2">
             <input
               id="buy-usd"
-              className="px-input"
+              className="px-input min-w-0 flex-1"
               inputMode="decimal"
               type="text"
               min={0.1}

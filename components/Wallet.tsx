@@ -1143,7 +1143,11 @@ export function WalletButton() {
         ●
       </span>
       {shortAddr(w.account)}
-      {!w.onBase && <span className="text-[var(--red)]">· switch to Base</span>}
+      {!w.onBase && (
+        <span className="hidden text-[var(--red)] min-[420px]:inline">
+          · switch to Base
+        </span>
+      )}
     </button>
   );
 }
@@ -1577,8 +1581,8 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
                   </p>
                   <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--dim)]">
                     QR-code connect needs a WalletConnect project ID —
-                    free, but only the pad's owner can create one (at
-                    cloud.reown.com). Until one is set, the pad can't
+                    free, but it needs a project ID created at
+                    cloud.reown.com. Until one is set, the pad can't
                     offer a same-device hand-off here.
                   </p>
                 </div>
@@ -1624,7 +1628,7 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
             {w.discovered.length === 0 && (
               <p className="mt-5 text-[13px] leading-relaxed text-[var(--dim)]">
                 No wallet is built into this browser — in-app
-                browsers like Muse's don't have one — so
+                browsers often don't have one — so
                 WalletConnect above is the way in: tap your wallet
                 in the hand-off panel and approve in the app. On a
                 desktop browser with a wallet extension, it shows
