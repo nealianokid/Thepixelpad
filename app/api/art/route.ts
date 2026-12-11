@@ -12,6 +12,7 @@ export const maxDuration = 30;
 const ALLOWED_HOST_SUFFIXES = [
   "zora.co",
   "zora.engineering",
+  "choicecdn.com", // Zora's image CDN — every coin previewImage lives here
   "ipfs.io",
   "cloudinary.com",
   "arweave.net",
