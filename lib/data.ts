@@ -303,6 +303,9 @@ async function readBlobJson(pathname: string): Promise<unknown | null> {
     if (!blob) return null;
     const res = await fetch(blob.downloadUrl, {
       signal: AbortSignal.timeout(15_000),
+      // The store is private, so the bare download URL 403s — the read
+      // token must ride along (verified live: bare fetch 403, authed 200).
+      headers: { Authorization: `Bearer ${process.env.BLOB_READ_WRITE_TOKEN}` },
     });
     if (!res.ok) return null;
     return (await res.json()) as unknown;
