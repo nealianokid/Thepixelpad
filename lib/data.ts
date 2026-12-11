@@ -7,7 +7,7 @@
 //   · Zora's 24h volume freezes on dormant coins, so every refresh
 //     cross-checks it against GeckoTerminal's true trailing-24h
 //     volume; a verified zero also zeroes the 24h delta.
-//   · The CIRCLE list is the Oct+ creator circle: coins from the 101
+//   · The CIRCLE list is the Oct+ creator circle: coins from the 99
 //     creators whose last trade with the 8bitkid + 8bitbase wallets
 //     was on or after 2026-10-01 (lib/creators-data.ts).
 //   · Coin detail merges Zora stats with Dexscreener liquidity and
@@ -320,6 +320,7 @@ async function writeBlobJson(pathname: string, data: unknown): Promise<void> {
     access: "private",
     addRandomSuffix: false,
     contentType: "application/json",
+    allowOverwrite: true,
   });
 }
 
@@ -574,7 +575,7 @@ async function runRefresh(): Promise<RefreshResult> {
       nodes.forEach((node, i) => addNode(node, listType, i));
     }
 
-    // Explore-list coins whose creator is one of the 101 join CIRCLE
+    // Explore-list coins whose creator is one of the 99 join CIRCLE
     // too, ranked just behind that creator's own coin.
     for (const entry of merged.values()) {
       const rank = circleRank.get(

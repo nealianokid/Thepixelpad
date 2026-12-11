@@ -8,7 +8,7 @@
 // Shell: header (rocket + wordmark + chain readout) and a mono ticker,
 // then four tabs. The Feed leads with New Drops over the live Zora
 // cache; Top Volume and Top Gainers rank the same public universe,
-// My Circle is the curated 101-creator view (personalization is a
+// My Circle is the curated 99-creator view (personalization is a
 // later layer — a visitor will be able to shape their own circle),
 // and the Archive browses the full 1,575-creator list behind it.
 // Launch prepares deploy packs for the team's pipeline, Guide
@@ -128,7 +128,7 @@ timeAgo,
 } from "./ui";
 
 // Feed lists, public discovery first. My Circle is the curated
-// 101-creator view — an optional, named view a visitor can later
+// 99-creator view — an optional, named view a visitor can later
 // make their own; it is not the site's default voice.
 type FeedList =
   | "NEW"
@@ -487,7 +487,7 @@ function FeedView({
 
       {list === "CIRCLE" && (
         <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          My Circle — a hand-picked set of 101 creators, curated for
+          My Circle — a hand-picked set of 99 creators, curated for
           this launchpad, and built so you can make it your own
           later. The other 1,474 creators from the full history stay
           in the Archive; they don't refill this feed.
@@ -663,7 +663,7 @@ function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
           Every creator in the archive: 1,575 creators ranked by
           trading activity — 112,076 trades in the dataset, compiled
           Dec 9, 2026. The{" "}
-          {data ? fmtInt(data.feedCount) : "101"} in My Circle are the
+          {data ? fmtInt(data.feedCount) : "99"} in My Circle are the
           ones active since Oct 1, 2026; the rest are history, kept
           here for browsing. Tap a creator with a coin to open it;
           anyone else links to their Zora profile.

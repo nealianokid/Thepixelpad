@@ -1430,7 +1430,7 @@ export function GuideView() {
         <div className="mt-4">
           {[
             { label: "New Drops feed — live Zora data", live: true },
-            { label: "My Circle — 101 curated creators in the feed", live: true },
+            { label: "My Circle — 99 curated creators in the feed", live: true },
             { label: "Creator archive — all 1,575 creators, browsable", live: true },
             { label: "Buying through this site — your wallet signs", live: true },
             { label: "Connect wallet — MetaMask, Coinbase Wallet, Rainbow, wallet-app browsers", live: true },

@@ -12,8 +12,8 @@
 //   lastTrade (ISO instant of the last trade with Neal's wallets),
 //   stillHoldsCreatorCoin (0/1), stillHoldsAnyCoin (0/1),
 //   heldCoinCount, contentCoinCount, inFeed (0/1 — lastTrade on or
-//   after 2026-10-01T00:00:00Z; exactly 101 creators, verified against
-//   the source file at build time).
+//   after 2026-10-01T00:00:00Z; 99 creators — was 101 at build time,
+//   wrenbird's 2 rows removed 2026-12-11).
 export type CreatorSeed = [
   string, string, string, string,
   number, number, number, number,
@@ -477,7 +477,7 @@ export const CREATOR_SEED: CreatorSeed[] = [
   ["0x7e2c...fa25","0x7e2cefbc3b6de65fb4537d822d5e95227d40fa25","0x123e2a164059f82da39814d81382246dfa10102e","ilyazhura",12,0,12,2.19,"2026-01-04T05:07:53+00:00",0,0,0,4,0],
   ["xylo","0xce5a7ff441cef524e2c4362297c4962f7a3848e3","0x132b656f04579f244215a0d53d89acbc0982f9f7","xylo",12,5,7,56.87,"2026-01-01T19:58:33+00:00",0,0,0,1,0],
   ["feelthebody","0x9c6f8ae13ce73581ef2fd298e6fd3a92a453826a","0x68b4f72033028ea7809d34526948b3647b50b4ea","feelthebody",12,7,5,28.19,"2025-12-25T06:18:47+00:00",0,0,0,1,0],
-  ["wrenbird","0x295df5a0e7462f3ce8929c3722cd17e257ba98b5","0x107fb51dbea200ae8e8d69ecf9afe13bfb6d3479","wrenbird",11,8,3,8.12,"2026-12-04T17:17:26+00:00",1,1,3,4,1],
+  ["wrenbird","0x295df5a0e7462f3ce8929c3722cd17e257ba98b5","0x107fb51dbea200ae8e8d69ecf9afe13bfb6d3479","wrenbird",11,8,3,8.12,"2026-12-04T17:17:26+00:00",1,1,3,4,0],
   ["deadburncasino","0xf362e3a9ab8c52da172dce192f397c5c0ab2cc0e","0x83f4fe1b039dcfddd6a77c45a7685d212237be28","deadburncasino",11,8,3,8.5,"2026-12-04T12:02:35+00:00",1,1,5,4,1],
   ["texitcoin","0x1416a2e2eb0951693c80e219b7bfacbeedf9de16","0xdfeaa9415ab2485d743fb3a46bfd66f87a359b29","texitcoin",11,7,4,349.32,"2026-11-18T15:02:00+00:00",1,1,1,0,1],
   ["vagent","0x323e007cc0efdb92c0d34e27ba36c73ab93ec097","0x5b74506fdcf0a2852a45966b4152a0dd8e49090c","vagent",11,8,3,48.2,"2026-07-06T19:53:29+00:00",0,1,2,2,0],
@@ -1077,7 +1077,7 @@ export const CREATOR_SEED: CreatorSeed[] = [
   ["jade_defi","0x708a39389d7228e6630c3aa59cb29d77b9adfbcb","0x421fcbc5d9f683bdd8bd78ace31b3b46b9218945","jade_defi",2,1,1,3.86,"2026-10-29T00:08:59+00:00",0,0,0,0,1],
   ["orbx","0x430e239b96d9a8fbafdbed30405d8f14d0b36631","0x25cb147915229b931edd30333939e5c8cc194c1b","orbx",2,2,0,0.59,"2026-10-22T18:09:07+00:00",0,1,1,1,1],
   ["starshade","0xa290f4a377449b68cc70dc3dbf50e3fa663dd36b","0x8a0910ed0eaf4a427456d2060e5283a929640a46","starshade",2,1,1,0.55,"2026-10-18T01:50:43+00:00",0,0,0,0,1],
-  ["wrenbird","0xa0ed3829c5d349833a7096181a14e5784962f8cb","0x107fb51dbea200ae8e8d69ecf9afe13bfb6d3479","wrenbird",2,1,1,0.67,"2026-10-18T01:45:51+00:00",1,1,1,1,1],
+  ["wrenbird","0xa0ed3829c5d349833a7096181a14e5784962f8cb","0x107fb51dbea200ae8e8d69ecf9afe13bfb6d3479","wrenbird",2,1,1,0.67,"2026-10-18T01:45:51+00:00",1,1,1,1,0],
   ["jakeward","0x832cad349d638368d9b6dab9b7b71f7e572ac91f","0x778e1c4d52782aa301117670728cbbacdf8eefc8","",2,1,1,0.58,"2026-10-17T01:02:33+00:00",0,0,0,1,1],
   ["uranium_coin","0xe2c3c25e5fc31cf3b3eda8d649f907d20d75a2ba","0x260671c3d550af0c320a36ef4a743d0180c0d197","uranium_coin",2,2,0,4.12,"2026-10-14T04:11:11+00:00",0,1,1,1,1],
   ["theroster","0x4c00b82b64fd95ff5531b941900f910f200db0ab","0x3c02e8a31c683e343e7a1410baf3f11f087cc894","",2,2,0,0.3,"2026-10-12T13:44:21+00:00",0,1,2,2,1],
