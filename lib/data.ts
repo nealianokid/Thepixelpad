@@ -1404,7 +1404,9 @@ const ACTIVITY_POOL_COINS = 30;
 const ACTIVITY_MAX_EVENTS = 100;
 const ACTIVITY_MIN_EVENTS = 10;
 const ACTIVITY_SWAP_BATCH = 4;
-const ACTIVITY_STALE_MS = 35 * 60 * 1000;
+// Refreshed every 10 minutes by the pixelpad-activity-seed cron;
+// stale at 15 gives one missed run of slack before the page says so.
+const ACTIVITY_STALE_MS = 15 * 60 * 1000;
 
 interface ActivityCacheBlob {
   events: ActivityEvent[];

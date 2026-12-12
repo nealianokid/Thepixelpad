@@ -126,7 +126,7 @@ export function ActivityFeed({ onOpen }: { onOpen: (address: string) => void }) 
           <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
             What actually traded across the circle&apos;s coins — newest
             first, with the receipt for every row. A snapshot refreshed
-            every half hour, not a live wire.
+            every ten minutes, not a live wire.
           </p>
         </div>
         <button

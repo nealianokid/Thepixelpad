@@ -1,6 +1,8 @@
 # Activity feed — recent trades across the circle (built, staged locally)
 
-**Status:** Built Fri 2026-12-11, staged locally, **not pushed**.
+**Status:** Built Fri 2026-12-11, live. Refresh cadence raised to
+**every 10 minutes** Sat 2026-12-12 (Neal's call) via a dedicated
+activity-only seed — see §4.
 Live at `/activity` as a standalone route; the Shell tab is wired
 ("Activity", after Feed). Build green (Next 15.1.9) — see §6.
 
@@ -20,7 +22,7 @@ One row per recent trade across the circle's coins, newest first:
 Filters: All / Buys / Sells (client-side, with counts). Header
 readout: trades shown, coins checked, coins with recent swaps,
 snapshot age, oldest trade shown. The page says plainly that the
-data is a snapshot refreshed every half hour — never a live wire.
+data is a snapshot refreshed every ten minutes — never a live wire.
 
 ## 2. The data source — and what didn't work
 
@@ -74,17 +76,21 @@ shown as "—", never a guessed number. Token amount is
   call set is kinder to Zora's rate limit.
 - **Merge:** all swaps pooled, deduped by node id, sorted newest
   first, capped at 100 events.
-- **Refresh:** the existing 30-minute seed
-  (`scripts/seed-feed-cache.ts`, cron `pixelpad-feed-seed`) runs
-  `refreshActivity()` right after the feed refresh — **no new
-  cron**. The route serves the cached snapshot; the client
-  re-reads it every 60 seconds so a fresh seed lands without a
-  reload. A manual Refresh button and a background refresh when
-  the snapshot is stale (> 35 min) are the fallbacks when the
-  seed is behind.
+- **Refresh:** a dedicated activity-only seed
+  (`scripts/seed-activity-cache.ts`, cron `pixelpad-activity-seed`,
+  **every 10 minutes** since Sat 2026-12-12) runs
+  `refreshActivityOnce()`; the pool set reads the durable feed
+  cache from Blob, so it never runs the full feed refresh. The
+  30-minute feed seed (`scripts/seed-feed-cache.ts`, cron
+  `pixelpad-feed-seed`) also refreshes activity after the feed —
+  harmless overlap, same guard. The route serves the cached
+  snapshot; the client re-reads it every 60 seconds so a fresh
+  seed lands without a reload. A manual Refresh button and a
+  background refresh when the snapshot is stale (> 15 min) are
+  the fallbacks when the seed is behind.
 - **Freshness honesty:** the snapshot carries `asOf` (refresh
   time) and `oldestEventAt`; the page shows both. A snapshot is
-  `stale` after 35 minutes. It is labelled a snapshot, never
+  `stale` after 15 minutes. It is labelled a snapshot, never
   real-time.
 - **Durable cache:** `activity-cache.json` in the same Vercel
   Blob store as the feed (`pixelpad-cache`), same in-memory +
@@ -109,6 +115,7 @@ shown as "—", never a guessed number. Token amount is
 | `app/activity/page.tsx` (new) | Standalone route with the minimal header (same pattern as `app/earnings/page.tsx`). Coin tap navigates to `/coin/<address>`. |
 | `components/Shell.tsx` (wired) | `import { ActivityFeed }`, tab union gains `"activity"`, nav entry after Feed, render `{tab === "activity" && <ActivityFeed onOpen={setOpenCoin} />}`. |
 | `scripts/seed-feed-cache.ts` (extended) | Runs `refreshActivityOnce()` after the feed seed + verification and logs the result. An unhealthy activity refresh warns but never fails the seed (exit code stays tied to the feed). |
+| `scripts/seed-activity-cache.ts` (new 2026-12-12) | Activity-only seed for the 10-minute cron `pixelpad-activity-seed`. Exit 2 on unhealthy refresh (last good snapshot kept), never retries into a rate limit. |
 | `ACTIVITY_SPEC.md` (this file) | This spec. |
 | `CHART_SPEC.md` | The coin-detail chart (separate feature, same push). |
 
@@ -137,12 +144,9 @@ shown as "—", never a guessed number. Token amount is
 
 ## 7. Open / known limits (for Neal's tap)
 
-- **Refresh cadence is the seed's 30 minutes.** A faster cadence
-  (e.g. a dedicated 5–10 min activity seed) would need a second
-  cron — deliberately not added; the current 60s client poll only
-  re-reads the snapshot, it does not make it fresher. If Neal
-  wants the feed to feel closer to live, the call is a 10-minute
-  activity cron, not a client change.
+- **Refresh cadence is 10 minutes** (dedicated activity seed,
+  added Sat 2026-12-12 on Neal's call). The 60s client poll only
+  re-reads the snapshot; the cron is what makes it fresher.
 - **Pool cap is 30 coins by 24h volume.** A coin outside the top
   30 has no trades in the feed, even if it traded an hour ago.
   Raising the cap to all 107 costs ~107 `/coinSwaps` calls per

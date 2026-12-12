@@ -626,17 +626,6 @@ function FeedView({
 
 const ARCHIVE_PAGE = 60;
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return "—";
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return "—";
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
 function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
@@ -665,17 +654,15 @@ function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
         <div className="flex items-baseline gap-3">
           <span className="tag">Archive</span>
           <h2 className="font-[family-name:var(--font-serif)] text-2xl font-medium">
-            Every creator, ever traded
+            The creator archive
           </h2>
         </div>
         <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          Every creator in the archive: 1,575 creators ranked by
-          trading activity — 112,076 trades in the dataset, compiled
-          Dec 9, 2026. The{" "}
+          1,575 creators in the archive. The{" "}
           {data ? fmtInt(data.feedCount) : "99"} in My Circle are the
-          ones active since Oct 1, 2026; the rest are history, kept
-          here for browsing. Tap a creator with a coin to open it;
-          anyone else links to their Zora profile.
+          curated set behind the feed; the rest are kept here for
+          browsing. Tap a creator with a coin to open it; anyone else
+          links to their Zora profile.
         </p>
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -807,18 +794,12 @@ function CreatorRow({
             </span>
           )}
           {creator.inFeed && <span className="status-live">● In the feed</span>}
-          {creator.stillHoldsAnyCoin && (
-            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--dim)]">
-              still held
-            </span>
-          )}
         </span>
-        <span className="mt-1 block truncate text-[13px] text-[var(--dim)]">
-          {fmtInt(creator.trades)} trades · {fmtUsd(creator.volumeUsd)}{" "}
-          volume · last trade {fmtDate(creator.lastTrade)}
-          {creator.contentCoinCount > 0 &&
-            ` · ${fmtInt(creator.contentCoinCount)} content coins`}
-        </span>
+        {creator.contentCoinCount > 0 && (
+          <span className="mt-1 block truncate text-[13px] text-[var(--dim)]">
+            {fmtInt(creator.contentCoinCount)} content coins
+          </span>
+        )}
       </span>
       <span className="shrink-0 font-mono text-[11px] text-[var(--dim)]">
         {creator.creatorCoinAddress ? "coin →" : "zora.co ↗"}
