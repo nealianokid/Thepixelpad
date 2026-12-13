@@ -222,45 +222,9 @@ function Shell() {
           </div>
         </div>
         <Ticker />
-        <nav
-          className="mx-auto max-w-3xl px-5 pb-5 sm:px-6"
-          aria-label="Pixelpad sections"
-        >
-          <div className="flex gap-6 border-b border-[var(--border)] sm:gap-8">
-            {(
-              [
-                { value: "feed", label: "Feed" },
-                { value: "activity", label: "Activity" },
-                { value: "portfolio", label: "Portfolio" },
-                { value: "earnings", label: "Earnings" },
-                { value: "launch", label: "Launch" },
-                { value: "archive", label: "Archive" },
-                { value: "guide", label: "Guide" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                aria-pressed={tab === t.value}
-                onClick={() => setTab(t.value)}
-                className="-mb-px pb-3 text-sm"
-                style={{
-                  borderBottom:
-                    tab === t.value
-                      ? "1px solid var(--accent)"
-                      : "1px solid transparent",
-                  color: tab === t.value ? "var(--text)" : "var(--dim)",
-                  fontWeight: tab === t.value ? 600 : 400,
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </nav>
       </header>
 
-      <main className="mx-auto max-w-3xl px-5 pb-24 pt-10 sm:px-6">
+      <main className="mx-auto max-w-3xl px-5 pb-32 pt-10 sm:px-6">
         {tab === "feed" && (
           <FeedView list={list} setList={setList} onOpen={setOpenCoin} />
         )}
@@ -271,6 +235,63 @@ function Shell() {
         {tab === "archive" && <ArchiveView onOpen={setOpenCoin} />}
         {tab === "guide" && <GuideView />}
       </main>
+
+      {/* Bottom tab bar — app-style section navigation (madzombie-watch
+          inspired): fixed, blurred, glyph over label, gold active pill. */}
+      <nav
+        aria-label="Pixelpad sections"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)]"
+        style={{
+          background: "rgba(11,10,16,0.92)",
+          backdropFilter: "blur(16px)",
+          WebkitBackdropFilter: "blur(16px)",
+          paddingBottom: "env(safe-area-inset-bottom, 0px)",
+        }}
+      >
+        <div className="mx-auto flex max-w-3xl justify-around px-1 py-1.5">
+          {(
+            [
+              { value: "feed", label: "Feed", icon: "◉" },
+              { value: "activity", label: "Activity", icon: "⚡" },
+              { value: "portfolio", label: "Portfolio", icon: "☰" },
+              { value: "earnings", label: "Earnings", icon: "◎" },
+              { value: "launch", label: "Launch", icon: "🚀" },
+              { value: "archive", label: "Archive", icon: "▤" },
+              { value: "guide", label: "Guide", icon: "?" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              aria-pressed={tab === t.value}
+              onClick={() => {
+                setTab(t.value);
+                window.scrollTo({ top: 0 });
+              }}
+              className="relative flex flex-1 flex-col items-center gap-0.5 px-0 py-1.5 text-[10.5px]"
+              style={{
+                color: tab === t.value ? "var(--accent)" : "var(--dim)",
+                fontWeight: tab === t.value ? 600 : 400,
+              }}
+            >
+              {tab === t.value && (
+                <span
+                  aria-hidden
+                  className="absolute -top-1.5 h-[3px] w-7 rounded-b"
+                  style={{
+                    background: "var(--accent)",
+                    boxShadow: "0 0 6px rgba(229,181,103,0.35)",
+                  }}
+                />
+              )}
+              <span aria-hidden className="text-[19px] leading-none">
+                {t.icon}
+              </span>
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
 
       {openCoin && (
         <CoinDetail address={openCoin} onClose={() => setOpenCoin(null)} />
