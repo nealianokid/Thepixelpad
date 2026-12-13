@@ -59,14 +59,6 @@ export interface Creator {
   address: string;
   creatorCoinAddress: string | null;
   creatorCoinSymbol: string | null;
-  trades: number;
-  buys: number;
-  sells: number;
-  volumeUsd: number;
-  lastTrade: string | null;
-  stillHoldsCreatorCoin: boolean;
-  stillHoldsAnyCoin: boolean;
-  heldCoinCount: number;
   contentCoinCount: number;
   inFeed: boolean;
 }
