@@ -69,8 +69,8 @@ behavior and nothing crashes.
 
 ## What's inside
 
-- `app/page.tsx` — the app shell: header, ticker, Feed / Launch /
-  Archive / Guide tabs.
+- `app/page.tsx` — the app shell: header, ticker, Feed / Activity /
+  Portfolio / Vested / Launch / Guide tabs.
 - `app/coin/[address]/` — a real, shareable coin page per contract
   (the feed's in-app overlay links here too).
 - `app/api/feed` — the feed lists (CIRCLE / NEW / HOUSE / PIXELPAD),
@@ -80,7 +80,6 @@ behavior and nothing crashes.
 - `app/api/quote` — the buy quote: Zora's POST /quote with Pixelpad as
   trade referrer (0.04%), ETH/USD from Coinbase spot. The visitor's
   wallet signs and sends; nothing is ever broadcast server-side.
-- `app/api/creators` — the 1,575-creator archive behind the feed.
 - `app/api/art` — coin-art proxy so art is served from this origin.
 - `components/Wallet.tsx` — the wallet provider: EIP-6963 injected
   discovery, the custom WalletConnect hand-off panel (QR + per-wallet
@@ -95,5 +94,5 @@ behavior and nothing crashes.
 - `lib/data.ts` — the server data layer: Zora explore paging,
   GeckoTerminal 24h-volume verification, the Oct+ circle (101
   creators), Dexscreener enrichment, the quote flow.
-- `lib/creators-data.ts` — the 1,575-creator list the circle and the
-  archive are built from.
+- `lib/creators-data.ts` — the 1,575-creator list the circle is
+  built from.

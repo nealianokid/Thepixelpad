@@ -9,8 +9,7 @@
 // then four tabs. The Feed leads with New Drops over the live Zora
 // cache; Top Volume and Top Gainers rank the same public universe,
 // My Circle is the curated 99-creator view (personalization is a
-// later layer — a visitor will be able to shape their own circle),
-// and the Archive browses the full 1,575-creator list behind it.
+// later layer — a visitor will be able to shape their own circle).
 // Launch prepares deploy packs for the team's pipeline, Guide
 // explains the mechanics. Coin detail opens as an overlay and
 // carries the on-site buy panel.
@@ -20,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuyPanel } from "./BuyPanel";
 import { GuideView, LaunchView } from "./LaunchGuide";
 import { Portfolio } from "./Portfolio";
-import { EarningsDashboard } from "./EarningsDashboard";
+import { VestedView } from "./Vested";
 import { ActivityFeed } from "./ActivityFeed";
 import { WalletButton } from "./Wallet";
 
@@ -52,15 +51,6 @@ export interface Coin {
   createdAt: string | null;
   imageUrl: string | null;
   rank: number;
-}
-
-export interface Creator {
-  handle: string;
-  address: string;
-  creatorCoinAddress: string | null;
-  creatorCoinSymbol: string | null;
-  contentCoinCount: number;
-  inFeed: boolean;
 }
 
 export interface CoinDetailData extends Coin {
@@ -104,10 +94,6 @@ const feedApi = {
     apiJson<{ ok: boolean; coinCount: number; refreshedAt: string; error: string | null }>(
       "/api/feed",
       { method: "POST" },
-    ),
-  getCreators: (args: { query: string; scope: string; offset: number; limit: number }) =>
-    apiJson<{ creators: Creator[]; total: number; feedCount: number }>(
-      `/api/creators?query=${encodeURIComponent(args.query)}&scope=${args.scope}&offset=${args.offset}&limit=${args.limit}`,
     ),
   getCoin: (address: string) =>
     apiJson<CoinDetailData>(`/api/coin?address=${encodeURIComponent(address)}`),
@@ -183,7 +169,7 @@ export function App() {
 
 function Shell() {
   const [tab, setTab] = useState<
-    "feed" | "activity" | "portfolio" | "earnings" | "launch" | "archive" | "guide"
+    "feed" | "activity" | "portfolio" | "vested" | "launch" | "guide"
   >("feed");
   const [list, setList] = useState<FeedList>("NEW");
   const [openCoin, setOpenCoin] = useState<string | null>(null);
@@ -230,9 +216,8 @@ function Shell() {
         )}
         {tab === "activity" && <ActivityFeed onOpen={setOpenCoin} />}
         {tab === "portfolio" && <Portfolio />}
-        {tab === "earnings" && <EarningsDashboard />}
+        {tab === "vested" && <VestedView />}
         {tab === "launch" && <LaunchView />}
-        {tab === "archive" && <ArchiveView onOpen={setOpenCoin} />}
         {tab === "guide" && <GuideView />}
       </main>
 
@@ -254,9 +239,8 @@ function Shell() {
               { value: "feed", label: "Feed", icon: "◉" },
               { value: "activity", label: "Activity", icon: "⚡" },
               { value: "portfolio", label: "Portfolio", icon: "☰" },
-              { value: "earnings", label: "Earnings", icon: "◎" },
+              { value: "vested", label: "Vested", icon: "◎" },
               { value: "launch", label: "Launch", icon: "🚀" },
-              { value: "archive", label: "Archive", icon: "▤" },
               { value: "guide", label: "Guide", icon: "?" },
             ] as const
           ).map((t) => (
@@ -511,8 +495,7 @@ function FeedView({
         <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
           My Circle — a hand-picked set of 99 creators, curated for
           this launchpad, and built so you can make it your own
-          later. The other 1,474 creators from the full history stay
-          in the Archive; they don't refill this feed.
+          later.
         </p>
       )}
 
@@ -630,219 +613,6 @@ function FeedView({
         </section>
       )}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Archive: the full 1,575-creator list, browsable
-// ---------------------------------------------------------------------------
-
-const ARCHIVE_PAGE = 60;
-
-function ArchiveView({ onOpen }: { onOpen: (address: string) => void }) {
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
-  const [scope, setScope] = useState<"all" | "feed">("all");
-  const [shown, setShown] = useState(ARCHIVE_PAGE);
-
-  // Debounce the search box into the query the server sees.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setQuery(input.trim());
-      setShown(ARCHIVE_PAGE);
-    }, 300);
-    return () => clearTimeout(t);
-  }, [input]);
-
-  const creators = useQuery({
-    queryKey: ["creators", scope, query, shown],
-    queryFn: () =>
-      feedApi.getCreators({ query, scope, offset: 0, limit: shown }),
-  });
-  const data = creators.data;
-
-  return (
-    <div className="space-y-10">
-      <section aria-label="Creator archive">
-        <div className="flex items-baseline gap-3">
-          <span className="tag">Archive</span>
-          <h2 className="font-[family-name:var(--font-serif)] text-2xl font-medium">
-            The creator archive
-          </h2>
-        </div>
-        <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          1,575 creators in the archive. The{" "}
-          {data ? fmtInt(data.feedCount) : "99"} in My Circle are the
-          curated set behind the feed; the rest are kept here for
-          browsing. Tap a creator with a coin to open it; anyone else
-          links to their Zora profile.
-        </p>
-
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Archive scope"
-          >
-            {(
-              [
-                { value: "all", label: "All creators" },
-                { value: "feed", label: "In My Circle" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                aria-pressed={scope === t.value}
-                onClick={() => {
-                  setScope(t.value);
-                  setShown(ARCHIVE_PAGE);
-                }}
-                className="px-chip px-4 py-2 text-[13px]"
-                style={
-                  scope === t.value
-                    ? {
-                        borderColor: "var(--accent)",
-                        color: "var(--text)",
-                        background: "var(--surface-alt)",
-                        fontWeight: 600,
-                      }
-                    : { color: "var(--dim)" }
-                }
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <label className="sr-only" htmlFor="creator-search">
-            Search creators by handle or wallet address
-          </label>
-          <input
-            maxLength={60}
-            id="creator-search"
-            type="search"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Search handle or 0x address…"
-            className="px-input ml-auto w-full text-sm sm:w-64"
-          />
-        </div>
-
-        {creators.isPending && (
-          <p className="py-10 text-center font-[family-name:var(--font-serif)] text-xl italic text-[var(--dim)]">
-            Loading the archive<span className="px-blink">…</span>
-          </p>
-        )}
-        {creators.error && (
-          <div className="panel mt-6 p-6 sm:p-8">
-            <p className="text-sm text-[var(--red)]">
-              The archive couldn't load: {String(creators.error)}
-            </p>
-            <button
-              type="button"
-              className="btn-accent mt-4 px-5 py-2.5 text-sm"
-              onClick={() => void creators.refetch()}
-            >
-              Try again
-            </button>
-          </div>
-        )}
-        {data && data.creators.length === 0 && (
-          <div className="panel mt-6 p-6 sm:p-8">
-            <p className="text-sm leading-relaxed text-[var(--dim)]">
-              No creators match that search
-              {scope === "feed" ? " inside My Circle" : ""}. Try a
-              handle fragment or a wallet address.
-            </p>
-          </div>
-        )}
-
-        <div className="mt-2">
-          {data?.creators.map((c, i) => (
-            <div
-              key={c.address}
-              style={
-                i > 0 ? { borderTop: "1px solid var(--border)" } : undefined
-              }
-            >
-              <CreatorRow creator={c} onOpen={onOpen} />
-            </div>
-          ))}
-        </div>
-
-        {data && data.total > data.creators.length && (
-          <div className="pt-2 text-center">
-            <button
-              type="button"
-              className="btn-ghost px-5 py-2.5 text-sm"
-              onClick={() => setShown((s) => s + ARCHIVE_PAGE)}
-            >
-              Show more · {fmtInt(data.creators.length)} of{" "}
-              {fmtInt(data.total)}
-            </button>
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function CreatorRow({
-  creator,
-  onOpen,
-}: {
-  creator: Creator;
-  onOpen: (address: string) => void;
-}) {
-  const inner = (
-    <>
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 flex-wrap items-baseline gap-2.5">
-          <span className="min-w-0 truncate font-[family-name:var(--font-serif)] text-[19px] font-medium leading-tight">
-            @{creator.handle}
-          </span>
-          {creator.creatorCoinSymbol && (
-            <span className="font-mono text-xs text-[var(--accent2)]">
-              ${creator.creatorCoinSymbol}
-            </span>
-          )}
-          {creator.inFeed && <span className="status-live">● In the feed</span>}
-        </span>
-        {creator.contentCoinCount > 0 && (
-          <span className="mt-1 block truncate text-[13px] text-[var(--dim)]">
-            {fmtInt(creator.contentCoinCount)} content coins
-          </span>
-        )}
-      </span>
-      <span className="shrink-0 font-mono text-[11px] text-[var(--dim)]">
-        {creator.creatorCoinAddress ? "coin →" : "zora.co ↗"}
-      </span>
-    </>
-  );
-  const cls =
-    "flex w-full items-center gap-4 py-4 text-left transition-colors hover:bg-[var(--surface)] active:bg-[var(--surface-alt)]";
-  if (creator.creatorCoinAddress) {
-    return (
-      <button
-        type="button"
-        className={cls}
-        onClick={() => onOpen(creator.creatorCoinAddress as string)}
-        aria-label={`${creator.handle} creator coin details`}
-      >
-        {inner}
-      </button>
-    );
-  }
-  return (
-    <a
-      className={cls}
-      href={`https://zora.co/@${creator.handle}`}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={`${creator.handle} on Zora`}
-    >
-      {inner}
-    </a>
   );
 }
 

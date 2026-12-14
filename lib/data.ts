@@ -247,30 +247,6 @@ export function feedCreators(): Creator[] {
   );
 }
 
-export function getCreators(args: {
-  query: string;
-  scope: "all" | "feed";
-  offset: number;
-  limit: number;
-}): { creators: Creator[]; total: number; feedCount: number } {
-  const q = args.query.trim().toLowerCase();
-  let rows = CREATORS;
-  if (args.scope === "feed") rows = rows.filter((c) => c.inFeed);
-  if (q) {
-    rows = rows.filter(
-      (c) =>
-        c.handle.toLowerCase().includes(q) ||
-        c.address.toLowerCase().includes(q),
-    );
-  }
-  const total = rows.length;
-  return {
-    creators: rows.slice(args.offset, args.offset + args.limit),
-    total,
-    feedCount: CREATORS.filter((c) => c.inFeed).length,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Feed cache (in-memory)
 // ---------------------------------------------------------------------------
