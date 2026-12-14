@@ -5,10 +5,15 @@
 // market cap, and the claimable amount. Nothing else.
 //
 // Claimable is the creator coin's unclaimed vesting, read on-chain
-// with eth_call getClaimableAmount() FROM the creator's wallet
-// (read-only, no signature, nothing broadcast). Selector
-// 0xc354bd6e. A failed read leaves claimable null ("not
-// available"), never 0 by invention. Market cap + pic come from
+// with getClaimableAmount() (selector 0xc354bd6e; the amount is
+// sender-independent, verified against from-creator calls). All
+// coins are read in ONE Multicall3 aggregate3 eth_call per chunk —
+// the original one-eth_call-per-coin path lost 73/98 reads to the
+// public Base RPC dropping/rate-limiting individual requests with
+// no retry (diagnosed 2026-12-13; a single aggregate3 of all 98
+// returns in ~175ms). Transport failures retry with backoff, then
+// fall back to individual from-creator calls. A failed read leaves
+// claimable null ("not available"), never 0 by invention. Market cap + pic come from
 // the CIRCLE feed cache; a creator coin missing from the feed is
 // fetched directly from Zora /coin. A Zora 429/502/504 stops that
 // phase cold — partial rows stand, the UI says so. Cached in
@@ -23,6 +28,9 @@ export const maxDuration = 120;
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CLAIMABLE_SELECTOR = "0xc354bd6e"; // getClaimableAmount()
+const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
+const AGGREGATE3_SELECTOR = "82ad56cb"; // aggregate3((address,bool,bytes)[])
+const CLAIMABLE_CHUNK = 49;
 const COIN_TIMEOUT_MS = 12_000;
 const BATCH = 4;
 
@@ -134,6 +142,77 @@ async function readClaimable(
   }
 }
 
+const word = (n: number) => n.toString(16).padStart(64, "0");
+
+// One Multicall3 aggregate3 eth_call reading getClaimableAmount()
+// for a chunk of creator coins (allowFailure per call). Retries
+// transport failures; returns null per coin on revert/failure.
+async function readClaimableChunk(
+  coinAddresses: string[],
+): Promise<(number | null)[]> {
+  const tuples = coinAddresses.map(
+    (a) =>
+      "0".repeat(24) +
+      a.slice(2).toLowerCase() +
+      word(1) + // allowFailure
+      word(96) + // offset to bytes
+      word(4) + // bytes length
+      CLAIMABLE_SELECTOR.slice(2) +
+      "0".repeat(56),
+  );
+  let offsets = "";
+  let pos = coinAddresses.length * 32;
+  for (const t of tuples) {
+    offsets += word(pos);
+    pos += t.length / 2;
+  }
+  const data =
+    "0x" +
+    AGGREGATE3_SELECTOR +
+    word(32) +
+    word(coinAddresses.length) +
+    offsets +
+    tuples.join("");
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = (await rpcCall("eth_call", [
+        { to: MULTICALL3, data },
+        "latest",
+      ])) as string | null;
+      if (typeof res !== "string" || !res.startsWith("0x")) {
+        throw new Error("empty multicall result");
+      }
+      const hex = res.slice(2);
+      const wordAt = (bytePos: number) =>
+        BigInt("0x" + hex.slice(bytePos * 2, bytePos * 2 + 64));
+      const count = Number(wordAt(32));
+      const out: (number | null)[] = [];
+      for (let i = 0; i < coinAddresses.length; i++) {
+        if (i >= count) {
+          out.push(null);
+          continue;
+        }
+        const tuplePos = 64 + Number(wordAt(64 + i * 32));
+        const success = wordAt(tuplePos) !== BigInt(0);
+        const dataPos = tuplePos + Number(wordAt(tuplePos + 32));
+        const dataLen = Number(wordAt(dataPos));
+        if (!success || dataLen < 32) {
+          out.push(null);
+          continue;
+        }
+        out.push(Number(wordAt(dataPos + 32)) / 1e18);
+      }
+      return out;
+    } catch {
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    }
+  }
+  return coinAddresses.map(() => null);
+}
+
 export async function GET() {
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return NextResponse.json(cached.body);
@@ -190,14 +269,33 @@ export async function GET() {
     }
   });
 
-  // Claimable, read on-chain per creator coin. Failures stay null.
+  // Claimable for every creator coin via Multicall3 chunks, then
+  // individual from-creator retries for any coin still unread.
+  // Failures stay null.
   const claimableByCreator = new Map<string, number | null>();
-  await mapBatched(circle, BATCH, async (c) => {
-    const claimable = await readClaimable(
-      c.creatorCoinAddress as string,
-      c.address,
+  for (let i = 0; i < circle.length; i += CLAIMABLE_CHUNK) {
+    const chunk = circle.slice(i, i + CLAIMABLE_CHUNK);
+    const values = await readClaimableChunk(
+      chunk.map((c) => c.creatorCoinAddress as string),
     );
-    claimableByCreator.set(c.address.toLowerCase(), claimable);
+    chunk.forEach((c, j) =>
+      claimableByCreator.set(c.address.toLowerCase(), values[j] ?? null),
+    );
+  }
+  const unread = circle.filter(
+    (c) => claimableByCreator.get(c.address.toLowerCase()) === null,
+  );
+  await mapBatched(unread, BATCH, async (c) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const claimable = await readClaimable(
+        c.creatorCoinAddress as string,
+        c.address,
+      );
+      if (claimable !== null) {
+        claimableByCreator.set(c.address.toLowerCase(), claimable);
+        return;
+      }
+    }
   });
   const claimableUnknown = [...claimableByCreator.values()].filter(
     (v) => v === null,
