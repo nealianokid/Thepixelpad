@@ -35,6 +35,7 @@ const pixelpadProfile =
 // ---------------------------------------------------------------------------
 
 export interface Coin {
+  coinType: string | null;
   address: string;
   name: string;
   symbol: string;
@@ -104,6 +105,7 @@ Stat,
 deltaPct,
 fmtDelta,
 fmtInt,
+fmtMcap,
 fmtPrice,
 fmtUsd,
 shortAddr,
@@ -115,6 +117,8 @@ timeAgo,
 // make their own; it is not the site's default voice.
 type FeedList =
   | "NEW"
+  | "CREATORS"
+  | "POSTS"
   | "TOP_VOLUME_24H"
   | "TOP_GAINERS"
   | "CIRCLE"
@@ -123,6 +127,8 @@ type FeedList =
 
 const FEED_TABS: Array<{ value: FeedList; label: string }> = [
   { value: "NEW", label: "New drops" },
+  { value: "CREATORS", label: "Creators" },
+  { value: "POSTS", label: "Posts" },
   { value: "TOP_VOLUME_24H", label: "Top volume" },
   { value: "TOP_GAINERS", label: "Top gainers" },
   { value: "CIRCLE", label: "My Circle" },
@@ -131,6 +137,8 @@ const FEED_TABS: Array<{ value: FeedList; label: string }> = [
 
 const FEED_SORT_LABEL: Record<FeedList, string> = {
   NEW: "Sorted · newest first",
+  CREATORS: "Sorted · biggest market cap first",
+  POSTS: "Sorted · biggest market cap first",
   TOP_VOLUME_24H: "Sorted · most 24h volume first",
   TOP_GAINERS: "Sorted · biggest 24h gain first",
   CIRCLE: "Sorted · curator's order",
@@ -312,7 +320,7 @@ function Ticker() {
             <span className="font-[family-name:var(--font-serif)] text-[13px] italic text-[var(--text)]">
               {c.symbol}
             </span>
-            <span className="text-[var(--dim)]">{fmtUsd(c.marketCap)}</span>
+            <span className="font-bold text-[var(--text)]">{fmtMcap(c.marketCap)}</span>
             <span
               style={{
                 color:
@@ -463,14 +471,18 @@ function FeedView({
 
       {/* List switch */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Feed lists">
+        <div
+          className="flex max-w-full gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="group"
+          aria-label="Feed lists"
+        >
           {FEED_TABS.map((t) => (
             <button
               key={t.value}
               type="button"
               aria-pressed={list === t.value}
               onClick={() => setList(t.value)}
-              className="px-chip px-4 py-2 text-[13px]"
+              className="px-chip shrink-0 whitespace-nowrap px-4 py-2 text-[13px]"
               style={
                 list === t.value
                   ? {
@@ -490,6 +502,18 @@ function FeedView({
           {FEED_SORT_LABEL[list]}
         </span>
       </div>
+
+      {list === "CREATORS" && (
+        <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
+          Creators — creator coins only, biggest market cap first.
+        </p>
+      )}
+
+      {list === "POSTS" && (
+        <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
+          Posts — content coins launched from posts, biggest market cap first.
+        </p>
+      )}
 
       {list === "CIRCLE" && (
         <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
@@ -553,7 +577,11 @@ function FeedView({
           <p className="text-sm leading-relaxed text-[var(--dim)]">
             {list === "PIXELPAD"
               ? "No Pixelpad launches yet. Build a pack on the Launch tab, deploy it through the pipeline, then link the contract — it lands here with live stats."
-              : list === "CIRCLE"
+              : list === "CREATORS" || list === "POSTS"
+                ? refresh.isPending
+                  ? "Classifying coins from Zora — creator and post coins land here in a moment."
+                  : "Nothing classified here yet. Hit refresh to pull the latest from Zora."
+                : list === "CIRCLE"
                 ? refresh.isPending
                   ? "My Circle's coins are loading — the refresh is fetching the circle's coins from Zora now."
                   : "No circle coins cached yet. Hit refresh to pull them from Zora."
@@ -629,7 +657,7 @@ function CoinRow({
       type="button"
       onClick={() => onOpen(coin.address)}
       className="flex w-full items-center gap-4 py-5 text-left transition-colors hover:bg-[var(--surface)] active:bg-[var(--surface-alt)]"
-      aria-label={`${coin.name} ($${coin.symbol}) details`}
+      aria-label={`${coin.name} ($${coin.symbol}), market cap ${fmtMcap(coin.marketCap)}, details`}
     >
       <span
         className="shrink-0 overflow-hidden rounded-[10px]"
@@ -655,13 +683,16 @@ function CoinRow({
         </span>
       </span>
       <span className="shrink-0 text-right">
-        <span className="block text-[17px] font-medium tabular-nums">
-          {fmtPrice(coin.priceUsd)}
+        <span className="flex items-baseline justify-end gap-1.5">
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--dim)]">
+            MC
+          </span>
+          <span className="text-[20px] font-bold leading-none tabular-nums text-[var(--text)]">
+            {fmtMcap(coin.marketCap)}
+          </span>
         </span>
-        <span className="mt-1 block font-mono text-[11px]">
-          <span className="text-[var(--dim)]">
-            MC {fmtUsd(coin.marketCap)}
-          </span>{" "}
+        <span className="mt-1.5 block font-mono text-[11px]">
+          <span className="text-[var(--dim)]">{fmtPrice(coin.priceUsd)}</span>{" "}
           <span style={{ color: up ? "var(--green)" : "var(--red)" }}>
             {fmtDelta(deltaPct(coin.marketCap, coin.marketCapDelta24h))}
           </span>
@@ -890,8 +921,8 @@ export function CoinDetail({
             )}
 
             <div className="grid grid-cols-2 gap-x-8 gap-y-7 sm:grid-cols-3">
-              <Stat label="Price" value={fmtPrice(d.priceUsd)} large />
-              <Stat label="Market cap" value={fmtUsd(d.marketCap)} />
+              <Stat label="Market cap" value={fmtMcap(d.marketCap)} large />
+              <Stat label="Price" value={fmtPrice(d.priceUsd)} />
               <Stat
                 label="24h change"
                 value={fmtDelta(deltaPct(d.marketCap, d.marketCapDelta24h))}

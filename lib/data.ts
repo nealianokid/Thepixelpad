@@ -142,6 +142,10 @@ export interface Membership {
 }
 
 export interface CoinRow {
+  // Zora's own classification: "CREATOR" (creator coin), "CONTENT"
+  // (post/content coin), "TREND" (trend coin), or null when the
+  // upstream node / an older cached row doesn't carry it.
+  coinType: string | null;
   address: string;
   name: string;
   symbol: string;
@@ -367,6 +371,10 @@ function artProxyUrl(node: ZoraNode): string | null {
 
 function nodeToRow(node: ZoraNode, memberships: Membership[]): CoinRow {
   return {
+    coinType:
+      typeof node.coinType === "string" && node.coinType.length > 0
+        ? node.coinType.toUpperCase()
+        : null,
     address: (node.address ?? "").toLowerCase(),
     name: node.name ?? "Untitled coin",
     symbol: node.symbol ?? "???",
@@ -648,6 +656,7 @@ export function refreshOnce(): Promise<RefreshResult> {
 // ---------------------------------------------------------------------------
 
 export interface CoinOut {
+  coinType: string | null;
   address: string;
   name: string;
   symbol: string;
@@ -668,6 +677,7 @@ export interface CoinOut {
 
 function toCoinOut(row: CoinRow, rank: number): CoinOut {
   return {
+    coinType: row.coinType ?? null,
     address: row.address,
     name: row.name,
     symbol: row.symbol,
@@ -689,6 +699,8 @@ function toCoinOut(row: CoinRow, rank: number): CoinOut {
 
 export type FeedListName =
   | "CIRCLE"
+  | "CREATORS"
+  | "POSTS"
   | "NEW"
   | "TOP_GAINERS"
   | "TOP_VOLUME_24H"
@@ -780,6 +792,21 @@ export async function getFeed(args: {
         picked.sort((a, b) => (gainPctOf(b.row) ?? 0) - (gainPctOf(a.row) ?? 0));
       }
     }
+  } else if (args.list === "CREATORS" || args.list === "POSTS") {
+    // Classification is Zora's coinType: CREATOR = creator coin,
+    // CONTENT = post/content coin. TREND coins and unclassified
+    // rows belong to neither tab.
+    const want = args.list === "CREATORS" ? "CREATOR" : "CONTENT";
+    const cands = rows
+      .filter((row) => (row.coinType ?? null) === want)
+      .map((row, i) => ({ row, rank: i }));
+    // Both tabs rank by market cap: newest-first Posts would lead
+    // with just-launched $0-cap spam, which helps nobody. Absurd
+    // caps (>= $10B, Zora garbage on legacy coins) rank as zero.
+    const saneMc = (r: CoinRow): number =>
+      r.marketCap > 0 && r.marketCap < 10_000_000_000 ? r.marketCap : 0;
+    cands.sort((a, b) => saneMc(b.row) - saneMc(a.row));
+    picked = cands.slice(0, 60);
   } else {
     for (const row of rows) {
       const m = row.memberships.find((x) => x.list === args.list);
@@ -807,11 +834,19 @@ export async function getFeed(args: {
   picked.forEach((p, i) => {
     p.rank = i;
   });
+  // A cache written before coinType existed can't fill the
+  // Creators/Posts tabs — report stale so the client refreshes
+  // (and kick one here too for API-only callers).
+  const unclassified =
+    (args.list === "CREATORS" || args.list === "POSTS") &&
+    rows.length > 0 &&
+    rows.every((r) => !r.coinType);
+  if (unclassified) void refreshOnce();
   return {
     coins: picked.map((p) => toCoinOut(p.row, p.rank)),
     asOf: cache.refreshedAt,
     error: cache.error,
-    stale,
+    stale: stale || unclassified,
   };
 }
 
@@ -1352,6 +1387,8 @@ export interface ActivityEvent {
 
 export interface ActivitySnapshot {
   events: ActivityEvent[];
+  // Dust floor applied to events (ACTIVITY_MIN_USD).
+  minUsd: number;
   asOf: string | null;
   oldestEventAt: string | null;
   coinsChecked: number;
@@ -1377,6 +1414,10 @@ const ACTIVITY_BLOB = "activity-cache.json";
 // 30 carry essentially all of the circle's recent trading, and a
 // smaller call set is kinder to Zora's rate limit.
 const ACTIVITY_POOL_COINS = 30;
+// Dust floor: sub-$0.30 swaps are fee/cost legs of a trade, not
+// real trades — never shown, buys or sells. Unknown USD (null)
+// can't prove it clears the floor, so it's excluded too.
+export const ACTIVITY_MIN_USD = 0.3;
 const ACTIVITY_MAX_EVENTS = 100;
 const ACTIVITY_MIN_EVENTS = 10;
 const ACTIVITY_SWAP_BATCH = 4;
@@ -1583,7 +1624,9 @@ async function runActivityRefresh(): Promise<ActivityRefreshResult> {
     }
   }
   events.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
-  const kept = events.slice(0, ACTIVITY_MAX_EVENTS);
+  const kept = events
+    .filter((e) => e.usdAmount !== null && e.usdAmount >= ACTIVITY_MIN_USD)
+    .slice(0, ACTIVITY_MAX_EVENTS);
 
   // Health guard: a rate-limited refresh keeps the last good
   // snapshot, and so does a suspiciously thin one (a healthy run
@@ -1603,9 +1646,9 @@ async function runActivityRefresh(): Promise<ActivityRefreshResult> {
       error: msg,
     };
   }
-  if (kept.length < ACTIVITY_MIN_EVENTS) {
+  if (events.length < ACTIVITY_MIN_EVENTS || kept.length === 0) {
     const msg =
-      `Activity refresh thin — ${kept.length} events across ${pool.length} coins; kept the last good snapshot.`;
+      `Activity refresh thin — ${kept.length} trades at $${ACTIVITY_MIN_USD.toFixed(2)}+ (${events.length} raw) across ${pool.length} coins; kept the last good snapshot.`;
     activityCache.warnings = [msg];
     return {
       ok: false,
@@ -1660,9 +1703,14 @@ export async function getActivity(): Promise<ActivitySnapshot> {
     !activityCache.refreshedAt ||
     Date.now() - new Date(activityCache.refreshedAt).getTime() >
       ACTIVITY_STALE_MS;
-  const events = activityCache.events;
+  // Filter on serve too, so a snapshot cached before the dust
+  // floor existed is cleaned immediately, not at next refresh.
+  const events = activityCache.events.filter(
+    (e) => e.usdAmount !== null && e.usdAmount >= ACTIVITY_MIN_USD,
+  );
   return {
     events,
+    minUsd: ACTIVITY_MIN_USD,
     asOf: activityCache.refreshedAt,
     oldestEventAt:
       events.length > 0 ? events[events.length - 1].timestamp : null,

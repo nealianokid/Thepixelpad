@@ -18,6 +18,7 @@ import {
   CoinArt,
   fmtDelta,
   fmtInt,
+  fmtMcap,
   fmtPrice,
   fmtUsd,
   shortAddr,
@@ -1717,16 +1718,18 @@ function PortfolioRowView({
             {row.balance !== null
               ? `${fmtTokens(row.balance)} held`
               : "balance check failed"}
-            {row.priceUsd === null && " · price unavailable"}
+            {row.priceUsd === null
+              ? " · price unavailable"
+              : ` · ${fmtPrice(row.priceUsd)}`}
           </span>
         </span>
         <span className="shrink-0 text-right">
-          <span className="block text-[17px] font-medium tabular-nums">
+          <span className="block text-[18px] font-bold leading-none tabular-nums">
             {row.valueUsd !== null ? fmtUsd(row.valueUsd) : "—"}
           </span>
-          <span className="mt-1 block font-mono text-[11px]">
-            <span className="text-[var(--dim)]">
-              {row.priceUsd !== null ? fmtPrice(row.priceUsd) : "no price"}
+          <span className="mt-1.5 block font-mono text-[11px]">
+            <span className="font-semibold text-[var(--text)]">
+              MC {fmtMcap(row.marketCap)}
             </span>{" "}
             <span style={{ color: up ? "var(--green)" : "var(--red)" }}>
               {change !== null ? fmtDelta(change) : "—"}

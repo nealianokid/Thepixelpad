@@ -1,4 +1,4 @@
-// GET /api/feed?list=CIRCLE|NEW|TOP_GAINERS|TOP_VOLUME_24H|HOUSE|PIXELPAD
+// GET /api/feed?list=CIRCLE|CREATORS|POSTS|NEW|TOP_GAINERS|TOP_VOLUME_24H|HOUSE|PIXELPAD
 // Serves the cached feed immediately with an honest as-of timestamp
 // and a `stale` flag; POST /api/feed runs the refresh (the client
 // fires it in the background when the cache is stale).
@@ -11,6 +11,8 @@ export const maxDuration = 120;
 
 const LISTS: FeedListName[] = [
   "CIRCLE",
+  "CREATORS",
+  "POSTS",
   "NEW",
   "TOP_GAINERS",
   "TOP_VOLUME_24H",

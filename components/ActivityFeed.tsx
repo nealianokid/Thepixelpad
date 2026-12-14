@@ -30,6 +30,7 @@ export interface ActivityEvent {
 
 interface ActivityResponse {
   events: ActivityEvent[];
+  minUsd?: number;
   asOf: string | null;
   oldestEventAt: string | null;
   coinsChecked: number;
@@ -110,11 +111,15 @@ export function ActivityFeed({ onOpen }: { onOpen: (address: string) => void }) 
     }
   }, [load]);
 
-  const events = (data?.events ?? []).filter(
-    (e) => filter === "all" || e.side === filter,
+  // Dust floor ($0.30+): the API filters server-side; repeat it
+  // here so counts and rows can never disagree with the note.
+  const minUsd = data?.minUsd ?? 0.3;
+  const shown = (data?.events ?? []).filter(
+    (e) => e.usdAmount !== null && e.usdAmount >= minUsd,
   );
-  const buys = (data?.events ?? []).filter((e) => e.side === "BUY").length;
-  const sells = (data?.events ?? []).filter((e) => e.side === "SELL").length;
+  const events = shown.filter((e) => filter === "all" || e.side === filter);
+  const buys = shown.filter((e) => e.side === "BUY").length;
+  const sells = shown.filter((e) => e.side === "SELL").length;
 
   return (
     <div>
@@ -176,7 +181,8 @@ export function ActivityFeed({ onOpen }: { onOpen: (address: string) => void }) 
           )}
 
           <p className="mt-6 text-xs leading-relaxed text-[var(--dim)]">
-            {fmtInt(data.events.length)} trades · {fmtInt(data.coinsWithSwaps)} of{" "}
+            {fmtInt(shown.length)} trades (${minUsd.toFixed(2)}+ only) ·{" "}
+            {fmtInt(data.coinsWithSwaps)} of{" "}
             {fmtInt(data.coinsChecked)} coins checked had recent swaps ·
             snapshot as of{" "}
             {data.asOf ? timeAgo(data.asOf) : "—"}
@@ -188,7 +194,7 @@ export function ActivityFeed({ onOpen }: { onOpen: (address: string) => void }) 
           <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="Trade side filter">
             {(
               [
-                ["all", `All (${fmtInt(data.events.length)})`],
+                ["all", `All (${fmtInt(shown.length)})`],
                 ["BUY", `Buys (${fmtInt(buys)})`],
                 ["SELL", `Sells (${fmtInt(sells)})`],
               ] as Array<[Filter, string]>

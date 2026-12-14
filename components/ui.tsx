@@ -13,8 +13,17 @@ export function fmtUsd(n: number | null | undefined): string {
   return `$${n.toFixed(6)}`;
 }
 
+// Market cap display with a sanity ceiling: Zora returns absurd
+// caps (10^21) for some legacy content coins — those read as "—",
+// never as a bold focal number.
+export function fmtMcap(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n) || n <= 0 || n >= 10_000_000_000)
+    return "—";
+  return fmtUsd(n);
+}
+
 export function fmtPrice(n: number | null | undefined): string {
-  if (n == null || !Number.isFinite(n) || n === 0) return "—";
+  if (n == null || !Number.isFinite(n) || n === 0 || n >= 100_000) return "—";
   if (n >= 1) return `$${n.toFixed(4)}`;
   if (n >= 0.0001) return `$${n.toFixed(6)}`;
   // Sub-micro prices: show as $0.0₍₅₎123 style using subscript zero count.
@@ -174,7 +183,7 @@ export function Stat({
   label: string;
   value: string;
   tone?: "up" | "down" | undefined;
-  // Hero stat: the one number a screen leads with (coin price on
+  // Hero stat: the one number a screen leads with (market cap on
   // the detail page) gets the bigger serif size.
   large?: boolean;
 }) {

@@ -7,7 +7,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CoinArt, fmtUsd } from "./ui";
+import { CoinArt, fmtMcap, fmtUsd } from "./ui";
 import { useWallet } from "./Wallet";
 
 interface VestedCreator {
@@ -148,8 +148,8 @@ export function VestedView() {
                   {c.handle}
                 </span>
                 <span className="shrink-0 text-right">
-                  <span className="block text-[13px] font-medium text-[var(--text)] tabular-nums">
-                    {c.marketCapUsd === null ? "—" : fmtUsd(c.marketCapUsd)}
+                  <span className="block text-[16px] font-bold leading-none text-[var(--text)] tabular-nums">
+                    {fmtMcap(c.marketCapUsd)}
                   </span>
                   <span className="mt-0.5 block text-xs text-[var(--dim)]">
                     market cap
