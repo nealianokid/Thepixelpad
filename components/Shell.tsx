@@ -8,7 +8,7 @@
 // Shell: header (rocket + wordmark + chain readout) and a mono ticker,
 // then four tabs. The Feed leads with New Drops over the live Zora
 // cache; Top Volume and Top Gainers rank the same public universe,
-// My Circle is the curated 99-creator view (personalization is a
+// My Circle is the curated 54-creator view (personalization is a
 // later layer — a visitor will be able to shape their own circle).
 // Launch prepares deploy packs for the team's pipeline, Guide
 // explains the mechanics. Coin detail opens as an overlay and
@@ -113,7 +113,7 @@ timeAgo,
 } from "./ui";
 
 // Feed lists, public discovery first. My Circle is the curated
-// 99-creator view — an optional, named view a visitor can later
+// 54-creator view — an optional, named view a visitor can later
 // make their own; it is not the site's default voice.
 type FeedList =
   | "NEW"
@@ -517,7 +517,7 @@ function FeedView({
 
       {list === "CIRCLE" && (
         <p className="-mt-6 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">
-          My Circle — a hand-picked set of 99 creators, curated for
+          My Circle — a hand-picked set of 54 creators, curated for
           this launchpad, and built so you can make it your own
           later.
         </p>
