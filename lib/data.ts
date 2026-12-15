@@ -813,6 +813,15 @@ export async function getFeed(args: {
       if (m) picked.push({ row, rank: m.rank });
     }
     if (args.list === "CIRCLE") {
+      // Serve-time membership guard: a durable cache written before a
+      // circle edit (e.g. Neal's 2026-12-14 review, 99 -> 54) must
+      // not resurrect cut creators while refresh is unhealthy.
+      const circleAddrs = new Set(
+        feedCreators().map((c) => c.address.toLowerCase()),
+      );
+      picked = picked.filter((p) =>
+        circleAddrs.has((p.row.creatorAddress ?? "").toLowerCase()),
+      );
       picked.sort((a, b) =>
         a.rank !== b.rank ? a.rank - b.rank : b.row.marketCap - a.row.marketCap,
       );
